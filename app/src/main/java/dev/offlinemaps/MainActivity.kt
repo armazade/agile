@@ -62,6 +62,8 @@ class MainActivity : Activity() {
         mapView.getMapAsync { map ->
             map.cameraPosition = CameraPosition.Builder()
                 .target(LatLng(region.centerLat, region.centerLon)).zoom(13.0).build()
+            map.addOnCameraIdleListener { Log.i(TAG, "camera idle: ${map.cameraPosition.target} zoom ${map.cameraPosition.zoom}") }
+            map.addOnCameraMoveStartedListener { Log.i(TAG, "camera move started, reason $it (1 = finger)") }
             map.setStyle(Style.Builder().fromJson(style))
         }
     }
