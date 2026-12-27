@@ -1,7 +1,7 @@
 //! Turns the extract into search index rows: joins street segments, merges duplicates and
 //! finds the district and postcode of everything.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::error::Error;
 use std::fs;
 use std::time::Instant;
@@ -22,12 +22,18 @@ type Counts = BTreeMap<String, usize>;
 #[derive(Default)]
 struct Street {
     names: Counts,
+    aliases: BTreeSet<String>,
     is_square: bool,
     is_place: bool,
     /// One point per mapped piece of the street itself.
     pieces: Vec<Position>,
     postcodes: Counts,
     addresses: Vec<House>,
+}
+
+struct Poi {
+    place: Place,
+    aliases: BTreeSet<String>,
 }
 
 struct House {
@@ -53,11 +59,12 @@ pub fn build_index(region: &Region) -> Result<(), Box<dyn Error>> {
 
     // Keyed by normalised name and district, so street names that repeat stay apart.
     let mut streets: BTreeMap<(String, String), Street> = BTreeMap::new();
-    let mut pois: BTreeMap<(String, String), Vec<Place>> = BTreeMap::new();
+    let mut pois: BTreeMap<(String, String), Vec<Poi>> = BTreeMap::new();
     let mut without_district = 0;
     for (feature, position) in extract.features {
         let Feature {
             named,
+            aliases,
             address,
             postcode,
             tagged_district,
@@ -85,6 +92,7 @@ pub fn build_index(region: &Region) -> Result<(), Box<dyn Error>> {
             Class::Street | Class::Square => {
                 let street = streets.entry((norm, district)).or_default();
                 street.add_piece(name, class == Class::Square, postcode, position);
+                street.aliases.extend(aliases);
                 continue;
             }
             Class::Waterway(kind) => (kind, true),
@@ -99,7 +107,8 @@ pub fn build_index(region: &Region) -> Result<(), Box<dyn Error>> {
             lat: position.0,
             lon: position.1,
         };
-        add_poi(same, place, merges_anywhere);
+        let aliases = aliases.into_iter().collect();
+        add_poi(same, Poi { place, aliases }, merges_anywhere);
     }
 
     let part = region.search_db.with_extension("db.part");
@@ -116,8 +125,9 @@ pub fn build_index(region: &Region) -> Result<(), Box<dyn Error>> {
         addresses += street.write(&writer, district)?;
     }
     let mut poi_count = 0;
-    for place in pois.values().flatten() {
-        writer.add_place(place, &[&place.postcode])?;
+    for Poi { place, aliases } in pois.values().flatten() {
+        let aliases: Vec<&str> = aliases.iter().map(String::as_str).collect();
+        writer.add_place(place, &[&place.postcode], &aliases)?;
         poi_count += 1;
     }
     writer.finish()?;
@@ -177,8 +187,9 @@ impl Street {
             lat,
             lon,
         };
+        let aliases: Vec<&str> = self.aliases.iter().map(String::as_str).collect();
         let postcodes: Vec<&str> = self.postcodes.keys().map(String::as_str).collect();
-        let id = writer.add_place(&place, &postcodes)?;
+        let id = writer.add_place(&place, &postcodes, &aliases)?;
 
         // The writer keeps the first entry for a number, so the best ones go first.
         let mut houses: Vec<&House> = self.addresses.iter().collect();
@@ -215,13 +226,17 @@ impl Street {
     }
 }
 
-fn add_poi(same: &mut Vec<Place>, place: Place, merges_anywhere: bool) {
-    let is_known = same.iter().any(|known| {
-        let near = metres((known.lat, known.lon), (place.lat, place.lon)) < SAME_PLACE_METRES;
-        near || (merges_anywhere && known.district == place.district)
+/// Adds a place, or only its alternative names if the place is already known.
+fn add_poi(same: &mut Vec<Poi>, poi: Poi, merges_anywhere: bool) {
+    let new = &poi.place;
+    let known = same.iter_mut().find(|known| {
+        let known = &known.place;
+        let near = metres((known.lat, known.lon), (new.lat, new.lon)) < SAME_PLACE_METRES;
+        near || (merges_anywhere && known.district == new.district)
     });
-    if !is_known {
-        same.push(place);
+    match known {
+        Some(known) => known.aliases.extend(poi.aliases),
+        None => same.push(poi),
     }
 }
 
@@ -311,21 +326,26 @@ mod tests {
 
     #[test]
     fn nearby_duplicates_are_merged() {
-        let stop = |lat| Place {
-            name: "Tor".into(),
-            kind: "tram_stop".into(),
-            district: "Mitte".into(),
-            postcode: String::new(),
-            lat,
-            lon: 13.4,
+        let stop = |lat, alias: &str| Poi {
+            place: Place {
+                name: "Tor".into(),
+                kind: "tram_stop".into(),
+                district: "Mitte".into(),
+                postcode: String::new(),
+                lat,
+                lon: 13.4,
+            },
+            aliases: [alias.to_string()].into(),
         };
         let mut stops = Vec::new();
-        add_poi(&mut stops, stop(52.5000), false);
-        add_poi(&mut stops, stop(52.5005), false);
-        add_poi(&mut stops, stop(52.5100), false);
+        add_poi(&mut stops, stop(52.5000, "a"), false);
+        add_poi(&mut stops, stop(52.5005, "b"), false);
+        add_poi(&mut stops, stop(52.5100, "c"), false);
         assert_eq!(stops.len(), 2);
+        // The merged stop keeps the alternative names of both.
+        assert_eq!(stops[0].aliases, ["a".into(), "b".into()].into());
         // Pieces of one river, far apart.
-        add_poi(&mut stops, stop(52.6000), true);
+        add_poi(&mut stops, stop(52.6000, "d"), true);
         assert_eq!(stops.len(), 2);
     }
 }

@@ -18,7 +18,9 @@ const FIND_PLACES: &str = "
         CASE
             -- The second case is a full name followed by its district or postcode.
             WHEN p.norm = :query OR substr(:query, 1, length(p.norm) + 1) = p.norm || ' ' THEN 0
+            WHEN instr(p.aliases, '|' || :query || '|') THEN 0
             WHEN substr(p.norm, 1, length(:typed)) = :typed THEN 1
+            WHEN instr(p.aliases, '|' || :typed) THEN 1
             ELSE 2
         END AS tier,
         (p.lat - :lat) * (p.lat - :lat)
@@ -206,23 +208,23 @@ fn read_hit(row: &Row) -> Result<Hit> {
 }
 
 /// Builds the FTS5 query: every word must be a prefix of some word in the row, and at least
-/// one must be in the name, so a bare district does not list everything in it.
+/// one must be in a name, so a bare district does not list everything in it.
 fn match_expression(words: &[&str]) -> String {
     // Normalised words are alphanumeric, so quoting needs no escaping.
     let prefix = |word: &&str| format!("\"{word}\"*");
     let any = words.iter().map(prefix).collect::<Vec<_>>().join(" OR ");
     if words.len() == 1 {
-        return format!("name : {any}");
+        return format!("{{name alias}} : {any}");
     }
     let all: Vec<String> = words
         .iter()
         .map(|word| match is_number(word) {
             // A postcode must be complete, or house number 10 would match 10119.
-            true => format!("(name : \"{word}\"* OR area : \"{word}\")"),
+            true => format!("({{name alias}} : \"{word}\"* OR area : \"{word}\")"),
             false => prefix(word),
         })
         .collect();
-    format!("{} AND name : ({any})", all.join(" AND "))
+    format!("{} AND {{name alias}} : ({any})", all.join(" AND "))
 }
 
 fn is_number(word: &str) -> bool {
@@ -255,10 +257,13 @@ mod tests {
 
     const CENTRE: (f64, f64) = (52.5, 13.4);
 
-    /// Places are listed as (name, kind, district, km north of the centre).
+    /// Places are listed as (name, kind, district, km north of the centre). Alternative names
+    /// follow the name, separated by bars.
     fn index(places: &[(&str, &str, &str, f64)], numbers: &[(&str, &str)]) -> SearchIndex {
         let writer = IndexWriter::init(Connection::open_in_memory().unwrap()).unwrap();
-        for (name, kind, district, km) in places {
+        for (names, kind, district, km) in places {
+            let mut aliases: Vec<&str> = names.split('|').collect();
+            let name = aliases.remove(0);
             let place = Place {
                 name: name.to_string(),
                 kind: kind.to_string(),
@@ -267,8 +272,8 @@ mod tests {
                 lat: CENTRE.0 + km / 111.0,
                 lon: CENTRE.1,
             };
-            let id = writer.add_place(&place, &["10119"]).unwrap();
-            for (_, number) in numbers.iter().filter(|(street, _)| street == name) {
+            let id = writer.add_place(&place, &["10119"], &aliases).unwrap();
+            for (_, number) in numbers.iter().filter(|(street, _)| *street == name) {
                 let position = (place.lat, place.lon);
                 writer
                     .add_address(id, number, number, "10119", position)
@@ -387,6 +392,38 @@ mod tests {
         assert_eq!(names(&index, "torstr 10 10119"), ["Torstraße 10, Mitte"]);
         // An unfinished postcode still shows the street.
         assert_eq!(names(&index, "torstr 1011"), ["Torstraße, Mitte"]);
+    }
+
+    #[test]
+    fn alternative_names_count_as_much_as_the_name() {
+        let index = index(
+            &[
+                (
+                    "Kaufhaus des Westens|KaDeWe|K.D.W.",
+                    "shop",
+                    "Schöneberg",
+                    5.0,
+                ),
+                ("Apotheke im KaDeWe", "pharmacy", "Schöneberg", 5.0),
+                ("Kadewestraße", "street", "D", 1.0),
+                ("Kurfürstendamm|Ku'damm", "street", "Halensee", 3.0),
+            ],
+            &[("Kurfürstendamm", "12")],
+        );
+        assert_eq!(
+            names(&index, "kadewe"),
+            [
+                "Kaufhaus des Westens, Schöneberg",
+                "Kadewestraße, D",
+                "Apotheke im KaDeWe, Schöneberg"
+            ]
+        );
+        // Prefixes work on every alternative name, not only the first.
+        assert_eq!(names(&index, "k d")[0], "Kaufhaus des Westens, Schöneberg");
+        assert_eq!(names(&index, "kade").len(), 3);
+        assert_eq!(names(&index, "kudamm 12"), ["Kurfürstendamm 12, Halensee"]);
+        // Bars in the query must not match the separators.
+        assert!(names(&index, "|").is_empty());
     }
 
     #[test]

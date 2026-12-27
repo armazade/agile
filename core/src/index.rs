@@ -5,7 +5,8 @@ use rusqlite::{Connection, Result, params};
 use crate::{Place, normalize, normalize_house_number};
 
 // `place_fts` holds only the inverted index; its rowid is `place.id`. `area` is the
-// normalised district plus postcodes, so "hauptstr schoeneberg" works.
+// normalised district plus postcodes, so "hauptstr schoeneberg" works. `place.aliases` holds
+// normalised alternative names, each between bars: "|kadewe|", or "" if there are none.
 // Addresses are not in the full-text index: they are reached through their street.
 const SCHEMA: &str = "
     PRAGMA journal_mode = OFF;
@@ -14,6 +15,7 @@ const SCHEMA: &str = "
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         norm TEXT NOT NULL,
+        aliases TEXT NOT NULL,
         kind TEXT NOT NULL,
         district TEXT NOT NULL,
         postcode TEXT NOT NULL,
@@ -30,7 +32,7 @@ const SCHEMA: &str = "
         PRIMARY KEY (street_id, norm)
     ) WITHOUT ROWID;
     CREATE VIRTUAL TABLE place_fts USING fts5 (
-        name, area,
+        name, alias, area,
         content = '', columnsize = 0, detail = column, prefix = '1 2 3',
         tokenize = 'unicode61 remove_diacritics 0'
     );
@@ -54,17 +56,27 @@ impl IndexWriter {
     }
 
     /// Adds a street or place and returns its id. `postcodes` lists every postcode it can be
-    /// found by; `place.postcode` is the one shown.
-    pub fn add_place(&self, place: &Place, postcodes: &[&str]) -> Result<i64> {
+    /// found by; `place.postcode` is the one shown. `aliases` are other names for it, matched as
+    /// well as the name but never shown.
+    pub fn add_place(&self, place: &Place, postcodes: &[&str], aliases: &[&str]) -> Result<i64> {
         let norm = normalize(&place.name);
+        let mut alias_norms: Vec<String> = aliases.iter().map(|a| normalize(a)).collect();
+        alias_norms.retain(|a| !a.is_empty() && *a != norm);
+        alias_norms.sort();
+        alias_norms.dedup();
+        let barred = match alias_norms.is_empty() {
+            true => String::new(),
+            false => format!("|{}|", alias_norms.join("|")),
+        };
         self.db
             .prepare_cached(
-                "INSERT INTO place (name, norm, kind, district, postcode, lat, lon)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO place (name, norm, aliases, kind, district, postcode, lat, lon)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )?
             .execute(params![
                 place.name,
                 norm,
+                barred,
                 place.kind,
                 place.district,
                 place.postcode,
@@ -74,8 +86,8 @@ impl IndexWriter {
         let id = self.db.last_insert_rowid();
         let area = format!("{} {}", normalize(&place.district), postcodes.join(" "));
         self.db
-            .prepare_cached("INSERT INTO place_fts (rowid, name, area) VALUES (?, ?, ?)")?
-            .execute(params![id, norm, area])?;
+            .prepare_cached("INSERT INTO place_fts (rowid, name, alias, area) VALUES (?, ?, ?, ?)")?
+            .execute(params![id, norm, alias_norms.join(" "), area])?;
         Ok(id)
     }
 

@@ -7,6 +7,8 @@ pub type Tags<'a> = HashMap<&'a str, &'a str>;
 #[derive(Debug, PartialEq)]
 pub struct Feature {
     pub named: Option<(String, Class)>,
+    /// Other names in use today, such as "KaDeWe".
+    pub aliases: Vec<String>,
     pub address: Option<Address>,
     pub postcode: Option<String>,
     /// District as tagged, for places outside every known district area.
@@ -81,6 +83,9 @@ const POIS: &[(&str, &[&str])] = &[
     ("building", &[]),
 ];
 
+/// `old_name` is left out: it would lead to renamed streets with no explanation.
+const ALIASES: &[&str] = &["alt_name", "short_name", "loc_name", "official_name"];
+
 /// Values that say an object is gone, or give no usable type.
 const NOT_A_PLACE: &[&str] = &[
     "no",
@@ -108,8 +113,14 @@ impl Feature {
             let value = keys.iter().find_map(|key| tags.get(key))?.trim();
             (!value.is_empty()).then(|| value.to_string())
         };
+        let aliases = (ALIASES.iter())
+            .filter_map(|key| tags.get(key))
+            .flat_map(|value| value.split(';'))
+            .map(|name| name.trim().to_string())
+            .collect();
         Some(Self {
             named,
+            aliases,
             address,
             postcode: text(&["addr:postcode", "postal_code"]),
             tagged_district: text(&["addr:suburb", "addr:city"]),
@@ -205,6 +216,18 @@ mod tests {
         assert_eq!(class(&[("highway", "construction")]), None);
         assert_eq!(class(&[("railway", "stop")]), None);
         assert_eq!(class(&[]), None);
+    }
+
+    #[test]
+    fn aliases() {
+        let tags = [
+            ("name", "Kottbusser Tor"),
+            ("place", "square"),
+            ("loc_name", "Kotti; Kottbusser"),
+            ("old_name", "Gone"),
+        ];
+        let feature = Feature::from_tags(&tags.into()).unwrap();
+        assert_eq!(feature.aliases, ["Kotti", "Kottbusser"]);
     }
 
     #[test]

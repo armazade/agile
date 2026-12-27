@@ -42,3 +42,11 @@ mauerpark | Mauerpark | Prenzlauer Berg | 3
 museum für naturkunde | Museum für Naturkunde | Mitte | 1
 kreuzberg | Kreuzberg | Friedrichshain-Kreuzberg | 1
 köpenick | Köpenick | Treptow-Köpenick | 3
+
+# Alternative names
+kadewe | Kaufhaus des Westens | Schöneberg | 2
+alex | Alexanderplatz | Mitte | 2
+zob | Zentraler Omnibusbahnhof Berlin | Westend | 1
+kotti | Kottbusser Tor | Kreuzberg | 1
+görli | Görlitzer Park | Kreuzberg | 1
+adlon | Adlon Kempinski | Mitte | 1

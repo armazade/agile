@@ -32,3 +32,8 @@ letter by letter, 500 keystrokes, 5 rounds. Data: berlin-261226. Two runs.
 
 Slowest are single letters. Worst input found outside the list: "s 1", 41 ms.
 `search.db` is 40.8 MB and takes 4 s to build. Not measured on the phone yet.
+
+### Same day, with alternative names
+
+40 queries, 528 keystrokes, 5 rounds, two runs: p50 0.23 / 0.20 ms, p95 6.1 / 4.9 ms,
+p99 11.9 / 8.2 ms, max 27 / 15 ms. `search.db` is 41.2 MB.
