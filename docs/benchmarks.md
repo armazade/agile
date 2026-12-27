@@ -28,6 +28,9 @@ Three cold starts at zoom 13 in the city centre. Data: berlin-261226.
 | Process start to map fully rendered | 1475 ms | 1475 ms | 1449 ms | < 1.5 s |
 | `am start` TotalTime | 695 ms | 721 ms | 733 ms | |
 
+Final M2 build, same conditions: 1403, 1443 and 1446 ms in portrait, and 1588 ms in the one
+landscape start, which misses the target.
+
 Barely within the target. Not comparable with M0's first row, which starts at `onCreate`.
 A release build is not measured yet.
 
