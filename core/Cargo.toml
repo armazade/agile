@@ -1,0 +1,12 @@
+[package]
+# Not "core": that would clash with Rust's built-in `core` crate.
+name = "maps_core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib"]
+
+[dependencies]
+uniffi.workspace = true

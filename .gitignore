@@ -1,0 +1,21 @@
+# Map data (never commit)
+data/
+*.pmtiles
+*.tar
+*.db
+*.osm.pbf
+
+# Rust
+target/
+
+# Android / Gradle
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+
+# Editor / OS
+.idea/
+*.iml
+.DS_Store
