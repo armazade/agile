@@ -1,0 +1,16 @@
+{
+  "version": 8,
+  "name": "m0",
+  "sources": { "omt": { "type": "vector", "url": "pmtiles://file://{PMTILES_PATH}" } },
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#f4f1ea" } },
+    { "id": "landcover", "type": "fill", "source": "omt", "source-layer": "landcover", "paint": { "fill-color": "#cfe3bf" } },
+    { "id": "park", "type": "fill", "source": "omt", "source-layer": "park", "paint": { "fill-color": "#c2dfb0", "fill-opacity": 0.6 } },
+    { "id": "water", "type": "fill", "source": "omt", "source-layer": "water", "paint": { "fill-color": "#9cc8e8" } },
+    { "id": "waterway", "type": "line", "source": "omt", "source-layer": "waterway", "paint": { "line-color": "#9cc8e8", "line-width": 1.5 } },
+    { "id": "building", "type": "fill", "source": "omt", "source-layer": "building", "minzoom": 13, "paint": { "fill-color": "#ddd5c8" } },
+    { "id": "road-minor", "type": "line", "source": "omt", "source-layer": "transportation", "filter": ["in", "class", "minor", "service", "tertiary", "path"], "paint": { "line-color": "#ffffff", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 11, 0.5, 18, 14] } },
+    { "id": "road-major", "type": "line", "source": "omt", "source-layer": "transportation", "filter": ["in", "class", "motorway", "trunk", "primary", "secondary"], "paint": { "line-color": "#f5b95f", "line-width": ["interpolate", ["exponential", 1.5], ["zoom"], 8, 0.8, 18, 20] } },
+    { "id": "rail", "type": "line", "source": "omt", "source-layer": "transportation", "filter": ["in", "class", "rail", "transit"], "paint": { "line-color": "#888888", "line-width": 1 } }
+  ]
+}
