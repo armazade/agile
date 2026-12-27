@@ -9,4 +9,5 @@ publish.workspace = true
 crate-type = ["lib", "cdylib"]
 
 [dependencies]
+rusqlite.workspace = true
 uniffi.workspace = true

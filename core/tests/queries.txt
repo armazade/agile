@@ -1,0 +1,44 @@
+# Real queries against the Berlin index, used by real_queries.rs and `cli bench`.
+# query | expected name | expected district contains | must be within the first N results
+
+# Streets, in every usual spelling
+friedrichs | Friedrichstraße | Mitte | 1
+Torstraße | Torstraße | Mitte | 1
+torstr. | Torstraße | Mitte | 1
+TORSTRASSE | Torstraße | Mitte | 1
+unter den linden | Unter den Linden | Mitte | 1
+karl marx allee | Karl-Marx-Allee | Mitte | 2
+kurfuerstendamm | Kurfürstendamm | Charlottenburg | 3
+schönhauser al | Schönhauser Allee | Prenzlauer Berg | 5
+str des 17 juni | Straße des 17. Juni | Tiergarten | 2
+sonnenallee | Sonnenallee | Neukölln | 3
+
+# Streets whose name repeats across the city
+hauptstr schöneberg | Hauptstraße | Schöneberg | 1
+hauptstraße 13055 | Hauptstraße | Alt-Hohenschönhausen | 1
+berliner str pankow | Berliner Straße | Pankow | 1
+bahnhofstr köpenick | Bahnhofstraße | Köpenick | 1
+
+# Addresses
+Torstr 12 | Torstraße 12 | Mitte | 1
+torstraße 140 10119 | Torstraße 140 | Mitte | 1
+karl-marx-allee 78 | Karl-Marx-Allee 78 | Friedrichshain | 1
+str. des 17. juni 135 | Straße des 17. Juni 135 | Charlottenburg | 1
+hauptstr 12 rummelsburg | Hauptstraße 12 | Rummelsburg | 1
+berliner str 10 pankow | Berliner Straße 10 | Pankow | 1
+oranienstr 25 | Oranienstraße 25 | Kreuzberg | 1
+platz der republik 1 | Platz der Republik 1 | Tiergarten | 1
+
+# Places
+alexanderplatz | Alexanderplatz | Mitte | 1
+rosenthaler pl | Rosenthaler Platz | Mitte | 1
+hauptbahnhof | Hauptbahnhof | Moabit | 1
+ostkreuz | Ostkreuz | Friedrichshain | 1
+brandenburger tor | Brandenburger Tor | Mitte | 1
+kaufhaus des westens | Kaufhaus des Westens | Schöneberg | 1
+tempelhofer feld | Tempelhofer Feld | Tempelhof | 1
+tegeler see | Tegeler See | Tegel | 1
+mauerpark | Mauerpark | Prenzlauer Berg | 3
+museum für naturkunde | Museum für Naturkunde | Mitte | 1
+kreuzberg | Kreuzberg | Friedrichshain-Kreuzberg | 1
+köpenick | Köpenick | Treptow-Köpenick | 3

@@ -7,6 +7,8 @@
 | Valhalla image | 3.9.2 | MIT | `scripts/versions.env` (digest) |
 | Rust | 1.100.1 | MIT/Apache-2.0 | `rust-toolchain.toml` |
 | uniffi | 0.33.0 | MPL-2.0 | `Cargo.toml` |
+| rusqlite | 0.44.0 (bundled SQLite 3.55.0) | MIT, SQLite public domain | `Cargo.toml` |
+| osmpbf (laptop only) | 0.3.8 | MIT/Apache-2.0 | `Cargo.toml` |
 | cargo-ndk | 4.1.2 | MIT/Apache-2.0 | here only (`cargo install --locked`) |
 | Android Gradle Plugin | 9.5.3 | Apache-2.0 | `app/build.gradle.kts` |
 | Gradle | 9.6.0 | Apache-2.0 | `gradle/wrapper` (sha256) |

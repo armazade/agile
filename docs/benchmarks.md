@@ -17,3 +17,18 @@ per run. Data: berlin-261226.
 
 The style has no labels or icons yet, so map time will rise in M2. Longer routes
 across Berlin are not measured yet.
+
+## 2026-12-27, M1 search, laptop (Apple M4)
+
+`cargo run --release -p cli -- bench`: the 34 queries in `core/tests/queries.txt` typed
+letter by letter, 500 keystrokes, 5 rounds. Data: berlin-261226. Two runs.
+
+| What | Run 1 | Run 2 | Target (on device) |
+|---|---|---|---|
+| Search p50 | 0.18 ms | 0.18 ms | |
+| Search p95 | 4.4 ms | 3.9 ms | < 50 ms |
+| Search p99 | 8.8 ms | 7.2 ms | |
+| Search max | 20 ms | 17 ms | |
+
+Slowest are single letters. Worst input found outside the list: "s 1", 41 ms.
+`search.db` is 40.8 MB and takes 4 s to build. Not measured on the phone yet.

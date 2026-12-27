@@ -1,0 +1,225 @@
+//! Decides from its tags whether an OSM object belongs in the index, and as what.
+
+use std::collections::HashMap;
+
+pub type Tags<'a> = HashMap<&'a str, &'a str>;
+
+#[derive(Debug, PartialEq)]
+pub struct Feature {
+    pub named: Option<(String, Class)>,
+    pub address: Option<Address>,
+    pub postcode: Option<String>,
+    /// District as tagged, for places outside every known district area.
+    pub tagged_district: Option<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Class {
+    /// Part of a street; streets are mapped as many short ways.
+    Street,
+    Square,
+    /// Holds the OSM value, such as "restaurant".
+    Poi(String),
+    /// A river or canal, mapped as many ways like a street.
+    Waterway(String),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Address {
+    pub street: String,
+    /// The address names a settlement (`addr:place`) instead of a street.
+    pub is_place: bool,
+    pub number: String,
+}
+
+const STREETS: &[&str] = &[
+    "motorway",
+    "motorway_link",
+    "trunk",
+    "trunk_link",
+    "primary",
+    "primary_link",
+    "secondary",
+    "secondary_link",
+    "tertiary",
+    "tertiary_link",
+    "unclassified",
+    "residential",
+    "living_street",
+    "service",
+    "pedestrian",
+    "road",
+    "busway",
+    "track",
+    "path",
+    "footway",
+    "cycleway",
+    "bridleway",
+    "steps",
+];
+
+/// The first key that applies gives the type. An empty list accepts every value.
+const POIS: &[(&str, &[&str])] = &[
+    ("railway", &["station", "halt", "tram_stop"]),
+    ("aeroway", &["aerodrome", "terminal"]),
+    ("amenity", &[]),
+    ("shop", &[]),
+    ("tourism", &[]),
+    ("leisure", &[]),
+    ("healthcare", &[]),
+    ("office", &[]),
+    ("craft", &[]),
+    ("highway", &["bus_stop"]),
+    ("public_transport", &["station"]),
+    ("place", &[]),
+    ("historic", &[]),
+    ("natural", &[]),
+    ("landuse", &[]),
+    ("man_made", &[]),
+    ("club", &[]),
+    ("boundary", &["protected_area", "national_park"]),
+    ("building", &[]),
+];
+
+/// Values that say an object is gone, or give no usable type.
+const NOT_A_PLACE: &[&str] = &[
+    "no",
+    "vacant",
+    "disused",
+    "abandoned",
+    "razed",
+    "demolished",
+    "proposed",
+    "construction",
+    "railway",
+    "surveillance",
+    "monitoring_station",
+    "tree",
+];
+
+impl Feature {
+    pub fn from_tags(tags: &Tags) -> Option<Self> {
+        let named = name_and_class(tags);
+        let address = address(tags);
+        if named.is_none() && address.is_none() {
+            return None;
+        }
+        let text = |keys: &[&str]| {
+            let value = keys.iter().find_map(|key| tags.get(key))?.trim();
+            (!value.is_empty()).then(|| value.to_string())
+        };
+        Some(Self {
+            named,
+            address,
+            postcode: text(&["addr:postcode", "postal_code"]),
+            tagged_district: text(&["addr:suburb", "addr:city"]),
+        })
+    }
+}
+
+fn name_and_class(tags: &Tags) -> Option<(String, Class)> {
+    let name = tags.get("name")?.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let class = if tags.get("place") == Some(&"square") {
+        Class::Square
+    } else if tags.get("highway").is_some_and(|v| STREETS.contains(v)) {
+        Class::Street
+    } else if let Some(kind) = tags
+        .get("waterway")
+        .filter(|v| ["river", "canal", "stream"].contains(v))
+    {
+        Class::Waterway(kind.to_string())
+    } else {
+        Class::Poi(poi_kind(tags)?)
+    };
+    Some((name.to_string(), class))
+}
+
+fn poi_kind(tags: &Tags) -> Option<String> {
+    POIS.iter().find_map(|(key, accepted)| {
+        let value = *tags.get(key)?;
+        if NOT_A_PLACE.contains(&value) || !(accepted.is_empty() || accepted.contains(&value)) {
+            return None;
+        }
+        let kind = match value {
+            "yes" => key,
+            // Railway jargon for a small station; many are mapped as both.
+            "halt" => "station",
+            _ => value,
+        };
+        Some(kind.to_string())
+    })
+}
+
+fn address(tags: &Tags) -> Option<Address> {
+    let number = tags.get("addr:housenumber")?.trim();
+    let (street, is_place) = match (tags.get("addr:street"), tags.get("addr:place")) {
+        (Some(street), _) => (street.trim(), false),
+        (None, Some(place)) => (place.trim(), true),
+        (None, None) => return None,
+    };
+    if number.is_empty() || street.is_empty() {
+        return None;
+    }
+    Some(Address {
+        street: street.to_string(),
+        is_place,
+        number: number.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn class(tags: &[(&'static str, &'static str)]) -> Option<Class> {
+        let mut tags: Tags = tags.iter().copied().collect();
+        tags.insert("name", "X");
+        Feature::from_tags(&tags)?.named.map(|(_, class)| class)
+    }
+
+    #[test]
+    fn classes() {
+        let poi = |kind: &str| Some(Class::Poi(kind.into()));
+        assert_eq!(class(&[("highway", "residential")]), Some(Class::Street));
+        assert_eq!(
+            class(&[("place", "square"), ("highway", "pedestrian")]),
+            Some(Class::Square)
+        );
+        assert_eq!(
+            class(&[("waterway", "river")]),
+            Some(Class::Waterway("river".into()))
+        );
+        assert_eq!(
+            class(&[("amenity", "cafe"), ("building", "yes")]),
+            poi("cafe")
+        );
+        assert_eq!(class(&[("building", "yes")]), poi("building"));
+        // A vacant shop is still a named building.
+        assert_eq!(
+            class(&[("shop", "vacant"), ("building", "retail")]),
+            poi("retail")
+        );
+        assert_eq!(class(&[("highway", "construction")]), None);
+        assert_eq!(class(&[("railway", "stop")]), None);
+        assert_eq!(class(&[]), None);
+    }
+
+    #[test]
+    fn addresses() {
+        let parse = |tags: &[(&'static str, &'static str)]| {
+            Feature::from_tags(&tags.iter().copied().collect()).and_then(|f| f.address)
+        };
+        let address = parse(&[("addr:street", "Torstraße"), ("addr:housenumber", "12")]).unwrap();
+        assert_eq!((&*address.street, &*address.number), ("Torstraße", "12"));
+        assert!(!address.is_place);
+        assert!(
+            parse(&[("addr:place", "Pfaueninsel"), ("addr:housenumber", "1")])
+                .unwrap()
+                .is_place
+        );
+        assert!(parse(&[("addr:housenumber", "12")]).is_none());
+    }
+}
