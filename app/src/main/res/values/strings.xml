@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Offline Maps</string>
+    <string name="show_my_location">Show my location</string>
+    <string name="waiting_for_gps">Waiting for GPS…</string>
+    <string name="outside_region">You are outside the %1$s map</string>
+    <string name="location_off">Location is turned off</string>
+    <string name="turn_on">Turn on</string>
+    <string name="permission_blocked">Location permission is off</string>
+    <string name="settings">Settings</string>
+</resources>
