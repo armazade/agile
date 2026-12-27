@@ -74,3 +74,23 @@ Walks of everyday length meet the target; walks across the whole city do not.
 Cold start with location permission, 6 starts each: M2 build 1447 to 1493 ms (median 1466),
 M3 build 1468 to 1494 ms (median 1481) and, repeated, 1457 to 1513 ms (median 1490).
 Right at the 1.5 s target.
+
+## 2026-12-27, M4 search in the app, Fairphone 6 (Android 16, BP2A.250805.005)
+
+Debug build with the release Rust library, USB connected, airplane mode off (the app has no
+network permission). The 40 queries in `core/tests/queries.txt` typed letter by letter into the
+app over `adb`, with ä/ö/ü/ß written as ae/oe/ue/ss: 537 keystrokes, one round, up to 20 results.
+Times are from Kotlin calling Rust to the results being Kotlin objects; drawing is not included.
+Data: berlin-261226.
+
+| What | Time | Target |
+|---|---|---|
+| Search p50 | 3.5 ms | |
+| Search p95 | 17.9 ms | < 50 ms |
+| Search p99 | 26.5 ms | |
+| Search max | 48.4 ms | |
+| Opening the index, once per process | 30 to 51 ms (4 runs) | |
+
+The slowest are single letters. Cold start, same conditions for both: M3 build 1414 to 1511 ms
+(8 starts, median 1469), M4 build 1418 to 1520 ms (10 starts, median 1474). Unchanged within the
+noise; 4 of 10 M4 starts and 2 of 8 M3 starts miss the 1.5 s target.
