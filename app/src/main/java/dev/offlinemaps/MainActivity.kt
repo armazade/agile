@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
         val map = MapLibreSource(app, app.region, app.mapsDir)
         val gps = GpsPositions(applicationContext)
         setContent {
-            MaterialTheme(lightColorScheme()) { MapScreen(map, app.router, gps, app.region) }
+            MaterialTheme(lightColorScheme()) { MapScreen(map, app.router, app.search, gps, app.region) }
         }
     }
 }

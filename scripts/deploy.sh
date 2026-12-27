@@ -8,5 +8,6 @@ adb install -r "$APK"
 # Start once so Android creates the app's files directory with the right owner.
 adb shell am start -W -n "$PKG/.MainActivity" >/dev/null; adb shell am force-stop "$PKG"
 for f in "$REGION.pmtiles" "$REGION.tar"; do adb push --sync "$OUT/$f" "$DEST/$f"; done
+adb push --sync "$OUT/search.db" "$DEST/$REGION.db"
 adb push --sync "$ROOT/data/style" "$DEST/" | tail -1
 adb shell ls -l "$DEST"

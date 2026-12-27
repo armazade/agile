@@ -3,6 +3,7 @@ package dev.offlinemaps
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.Flow
 
 data class GeoPoint(val lat: Double, val lon: Double)
 
@@ -18,14 +19,17 @@ interface MapSource {
      * Draws the map with a dot at [position]. While [following], the camera stays on the dot;
      * [onFollowingLost] is called when the user moves the map away.
      * [route] is drawn as a line, and the camera moves to show all of it whenever it changes.
-     * [destination] gets a pin. [padding] is the part of the edges covered by bars and panels.
+     * [pin] is marked. The camera moves to each point in [moves], which ends the following.
+     * [onCenter] gets the map centre at the start and whenever the map comes to rest. [padding] is the part of the edges covered by bars and panels.
      */
     @Composable
     fun Map(
         position: Position?,
         following: Boolean,
-        destination: GeoPoint?,
+        pin: GeoPoint?,
         route: Route?,
+        moves: Flow<GeoPoint>,
+        onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
         onError: (String) -> Unit,

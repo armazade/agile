@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlinx.coroutines.flow.Flow
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -79,8 +80,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     override fun Map(
         position: Position?,
         following: Boolean,
-        destination: GeoPoint?,
+        pin: GeoPoint?,
         route: Route?,
+        moves: Flow<GeoPoint>,
+        onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
         onError: (String) -> Unit,
@@ -88,6 +91,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         modifier: Modifier,
     ) {
         val context = LocalContext.current
+        val currentOnCenter by rememberUpdatedState(onCenter)
         val currentOnFollowingLost by rememberUpdatedState(onFollowingLost)
         val currentOnLongPress by rememberUpdatedState(onLongPress)
         val currentOnError by rememberUpdatedState(onError)
@@ -117,8 +121,11 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                     map.setLatLngBoundsForCameraTarget(region.bounds())
                     map.uiSettings.isLogoEnabled = false
                     map.uiSettings.isAttributionEnabled = false // the screen shows [attribution]
+                    currentOnCenter(GeoPoint(camera[0], camera[1]))
                     map.addOnCameraIdleListener {
-                        map.cameraPosition.let { c -> c.target?.let { camera = doubleArrayOf(it.latitude, it.longitude, c.zoom) } }
+                        val target = map.cameraPosition.target ?: return@addOnCameraIdleListener
+                        camera = doubleArrayOf(target.latitude, target.longitude, map.cameraPosition.zoom)
+                        currentOnCenter(GeoPoint(target.latitude, target.longitude))
                     }
                     map.addOnMapLongClickListener { point ->
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -148,7 +155,11 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
         LaunchedEffect(ready, position) { ready?.showDot(position) }
         LaunchedEffect(ready, position != null, following) { ready?.follow(following && position != null) }
-        LaunchedEffect(ready, destination) { ready?.show(DESTINATION, destination?.let { Point.fromLngLat(it.lon, it.lat) }) }
+        LaunchedEffect(ready, pin) { ready?.show(PIN, pin?.let { Point.fromLngLat(it.lon, it.lat) }) }
+        LaunchedEffect(ready, moves) {
+            val map = ready ?: return@LaunchedEffect
+            moves.collect { map.moveTo(it) }
+        }
         LaunchedEffect(ready, route) {
             val line = route?.let { r -> LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) }) }
             ready?.show(ROUTE, line)
@@ -169,7 +180,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
     private fun prepareRoute(context: Context, style: Style) {
         style.addSource(GeoJsonSource(ROUTE))
-        style.addSource(GeoJsonSource(DESTINATION))
+        style.addSource(GeoJsonSource(PIN))
         val firstLabel = style.layers.first { it is SymbolLayer }.id
         for ((id, color, width) in listOf(Triple("route-casing", ROUTE_CASING_COLOR, 9f), Triple("route-line", ROUTE_COLOR, 6f))) {
             val line = LineLayer(id, ROUTE).withProperties(
@@ -177,10 +188,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             )
             style.addLayerBelow(line, firstLabel)
         }
-        style.addImage(DESTINATION, checkNotNull(context.getDrawable(R.drawable.ic_destination)))
+        style.addImage(PIN, checkNotNull(context.getDrawable(R.drawable.ic_destination)))
         style.addLayer(
-            SymbolLayer(DESTINATION, DESTINATION).withProperties(
-                iconImage(DESTINATION), iconAnchor(ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true),
+            SymbolLayer(PIN, PIN).withProperties(
+                iconImage(PIN), iconAnchor(ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true),
             ),
         )
     }
@@ -189,6 +200,12 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     private fun MapLibreMap.show(source: String, shape: Geometry?) {
         val features = listOfNotNull(shape?.let { Feature.fromGeometry(it) })
         style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    private fun MapLibreMap.moveTo(point: GeoPoint) {
+        follow(false) // or the next position would pull the camera back
+        val zoom = maxOf(cameraPosition.zoom, PLACE_ZOOM)
+        animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(point.lat, point.lon), zoom), 750)
     }
 
     /** [padding] is left, top, right, bottom in pixels. */
@@ -255,10 +272,11 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val MIN_ZOOM = 8.0
         const val MAX_ZOOM = 20.0
         const val FOLLOW_ZOOM = 15.0
+        const val PLACE_ZOOM = 16.0
         const val MAX_FIT_ZOOM = 17.0
         val FIT_MARGIN = 48.dp // room for the pin
         const val ROUTE = "route" // ids of our own sources, layers and images
-        const val DESTINATION = "destination"
+        const val PIN = "pin"
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
         val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background
