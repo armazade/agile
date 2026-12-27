@@ -18,6 +18,19 @@ per run. Data: berlin-261226.
 The style has no labels or icons yet, so map time will rise in M2. Longer routes
 across Berlin are not measured yet.
 
+## 2026-12-27, M2 map with labels, Fairphone 6 (Android 16, BP2A.250805.005)
+
+Debug build with Compose, airplane mode on, Wi-Fi off, USB connected, no location permission.
+Three cold starts at zoom 13 in the city centre. Data: berlin-261226.
+
+| What | Run 1 | Run 2 | Run 3 | Target |
+|---|---|---|---|---|
+| Process start to map fully rendered | 1475 ms | 1475 ms | 1449 ms | < 1.5 s |
+| `am start` TotalTime | 695 ms | 721 ms | 733 ms | |
+
+Barely within the target. Not comparable with M0's first row, which starts at `onCreate`.
+A release build is not measured yet.
+
 ## 2026-12-27, M1 search, laptop (Apple M4)
 
 `cargo run --release -p cli -- bench`: the 34 queries in `core/tests/queries.txt` typed

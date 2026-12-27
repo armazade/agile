@@ -15,6 +15,11 @@
 | JDK (Temurin) | 21.0.13.1+2 | GPL-2.0 with CPE | here only (`data/tools/jdk21`) |
 | Android platform / build-tools | 36 / 36.0.0 | Android SDK licence | `app/build.gradle.kts` |
 | NDK | 29.0.14206865 | Android SDK licence | `app/build.gradle.kts` |
+| Kotlin (built into the Android plugin) and Compose compiler plugin | 2.2.10 | Apache-2.0 | `app/build.gradle.kts` |
+| Compose BOM | 2026.06.01 (Compose 1.11.4, Material 3 1.4.0) | Apache-2.0 | `app/build.gradle.kts` |
+| activity-compose | 1.13.1 | Apache-2.0 | `app/build.gradle.kts` |
+| OSM Bright (style and icons) | 1.11 | BSD-3, design CC-BY 4.0 | `scripts/versions.env` (sha256) |
+| openmaptiles/fonts (Noto Sans glyphs) | 2.0 | OFL | `scripts/versions.env` (sha256) |
 | MapLibre android-sdk-opengl | 13.8.1 | BSD | `app/build.gradle.kts` |
 | valhalla-mobile | 0.6.6 (Valhalla 3.9.2) | MIT | `app/build.gradle.kts` |
 | valhalla-models-config | 0.6.0 (part of valhalla-mobile) | MIT | `app/build.gradle.kts` |

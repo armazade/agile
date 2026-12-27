@@ -36,6 +36,7 @@ import org.maplibre.android.location.OnCameraTrackingChangedListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -69,6 +70,11 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         // Set once the style is loaded, because the dot is drawn as part of the style.
         var ready by remember { mutableStateOf<MapLibreMap?>(null) }
 
+        val missing = remember { listOf(region.map(dataDir), styleFile).filterNot(File::canRead) }
+        LaunchedEffect(missing) {
+            if (missing.isNotEmpty()) currentOnError("Map data is missing: ${missing.joinToString { it.name }}")
+        }
+
         val view = remember {
             MapView(
                 context,
@@ -78,11 +84,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             ).apply {
                 logRendering(this)
                 addOnDidFailLoadingMapListener { currentOnError("The map could not be loaded: $it") }
-                val missing = listOf(region.map(dataDir), styleFile).filterNot(File::canRead)
-                if (missing.isNotEmpty()) {
-                    currentOnError("Map data is missing: ${missing.joinToString { it.name }}")
-                    return@apply
-                }
+                if (missing.isNotEmpty()) return@apply
                 getMapAsync { map ->
                     map.setMinZoomPreference(MIN_ZOOM)
                     map.setMaxZoomPreference(MAX_ZOOM)
@@ -130,6 +132,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 override fun onCameraTrackingDismissed() = onFollowingLost()
                 override fun onCameraTrackingChanged(currentMode: Int) = Unit
             })
+        }
+        // Before the first fix nothing is tracked yet, so MapLibre reports no lost tracking.
+        map.addOnCameraMoveStartedListener { reason ->
+            if (reason == REASON_API_GESTURE && map.locationComponent.cameraMode == CameraMode.NONE) onFollowingLost()
         }
     }
 
