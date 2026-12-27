@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -80,13 +81,16 @@ fun MapScreen(map: MapSource, router: Router, gps: GpsPositions, region: Region)
         }
     }
 
+    var offer by remember { mutableStateOf<Job?>(null) }
+
     // The offer to open the settings stays until it is no longer needed.
     LaunchedEffect(permitted, state.enabled) {
-        if (permitted && state.enabled) snackbar.currentSnackbarData?.dismiss()
+        if (permitted && state.enabled) offer?.cancel()
     }
 
     fun offerSettings(message: Int, button: Int, intent: Intent) {
-        scope.launch {
+        offer?.cancel() // or they would queue up
+        offer = scope.launch {
             val result = snackbar.showSnackbar(activity.getString(message), activity.getString(button), withDismissAction = true)
             if (result == SnackbarResult.ActionPerformed) activity.startActivity(intent)
         }

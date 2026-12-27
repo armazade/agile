@@ -53,3 +53,24 @@ Slowest are single letters. Worst input found outside the list: "s 1", 41 ms.
 
 40 queries, 528 keystrokes, 5 rounds, two runs: p50 0.23 / 0.20 ms, p95 6.1 / 4.9 ms,
 p99 11.9 / 8.2 ms, max 27 / 15 ms. `search.db` is 41.2 MB.
+
+## 2026-12-27, M3 routing, Fairphone 6 (Android 16, BP2A.250805.005)
+
+Debug build, airplane mode on, Wi-Fi off, USB connected. Data: berlin-261226. Times include
+reading the response. Long trips use a mock GPS position in Kladow.
+
+| What | Time | Target |
+|---|---|---|
+| Engine load, once per process | 355, 360, 367 ms | |
+| Walk 2.9 km, first route in the process | 41, 41, 42 ms | < 200 ms |
+| Walk 4.4 / bike 4.8 / car 5.7 km | 93 / 92 / 82 ms | < 200 ms |
+| Car 36.9 km across Berlin, 3 runs | 39 to 47 ms | < 200 ms |
+| Bike 28.4 km across Berlin, 3 runs | 170 to 177 ms | < 200 ms |
+| Walk 25.8 km across Berlin, 4 runs | 377 to 393 ms | **missed** |
+| Walk 25.2 km, first route in the process, 3 runs | 1130 to 1152 ms | **missed** |
+
+Walks of everyday length meet the target; walks across the whole city do not.
+
+Cold start with location permission, 6 starts each: M2 build 1447 to 1493 ms (median 1466),
+M3 build 1468 to 1494 ms (median 1481) and, repeated, 1457 to 1513 ms (median 1490).
+Right at the 1.5 s target.
