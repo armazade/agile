@@ -17,13 +17,17 @@ interface MapSource {
     /**
      * Draws the map with a dot at [position]. While [following], the camera stays on the dot;
      * [onFollowingLost] is called when the user moves the map away.
-     * [padding] is the part of the edges covered by system bars.
+     * [route] is drawn as a line, and the camera moves to show all of it whenever it changes.
+     * [destination] gets a pin. [padding] is the part of the edges covered by bars and panels.
      */
     @Composable
     fun Map(
         position: Position?,
         following: Boolean,
+        destination: GeoPoint?,
+        route: Route?,
         onFollowingLost: () -> Unit,
+        onLongPress: (GeoPoint) -> Unit,
         onError: (String) -> Unit,
         padding: PaddingValues,
         modifier: Modifier,

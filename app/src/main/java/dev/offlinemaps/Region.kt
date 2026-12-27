@@ -11,6 +11,7 @@ data class Region(
     val northEast: GeoPoint,
 ) {
     fun map(dir: File) = File(dir, "$name.pmtiles")
+    fun routing(dir: File) = File(dir, "$name.tar")
 
     operator fun contains(p: GeoPoint) =
         p.lat in southWest.lat..northEast.lat && p.lon in southWest.lon..northEast.lon

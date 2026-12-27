@@ -16,12 +16,11 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
 
-        val region = Region.current
-        val dataDir = checkNotNull(getExternalFilesDir(null)) { "device storage is not available" }
-        val map = MapLibreSource(applicationContext, region, dataDir)
+        val app = application as OfflineMapsApp
+        val map = MapLibreSource(app, app.region, app.mapsDir)
         val gps = GpsPositions(applicationContext)
         setContent {
-            MaterialTheme(lightColorScheme()) { MapScreen(map, gps, region) }
+            MaterialTheme(lightColorScheme()) { MapScreen(map, app.router, gps, app.region) }
         }
     }
 }

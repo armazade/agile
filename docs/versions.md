@@ -22,7 +22,6 @@
 | openmaptiles/fonts (Noto Sans glyphs) | 2.0 | OFL | `scripts/versions.env` (sha256) |
 | MapLibre android-sdk-opengl | 13.8.1 | BSD | `app/build.gradle.kts` |
 | valhalla-mobile | 0.6.6 (Valhalla 3.9.2) | MIT | `app/build.gradle.kts` |
-| valhalla-models-config | 0.6.0 (part of valhalla-mobile) | MIT | `app/build.gradle.kts` |
 | JNA | 5.19.1 | Apache-2.0/LGPL-2.1 | `app/build.gradle.kts` |
 
 Laptop only, from Homebrew: colima 0.10.3, docker CLI 29.10.2,

@@ -14,7 +14,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = 1
-        versionName = "0.0.2-m2"
+        versionName = "0.0.3-m3"
         ndk { abiFilters += "arm64-v8a" }
     }
     // Produced by scripts/build-core-android.sh
@@ -31,7 +31,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.1")
     implementation("io.github.rallista:valhalla-mobile:0.6.6")
-    // Already pulled in by valhalla-mobile, but only at runtime scope; we need it to compile.
-    implementation("io.github.rallista:valhalla-models-config:0.6.0")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
 }

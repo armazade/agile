@@ -8,6 +8,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -29,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
@@ -40,6 +43,25 @@ import org.maplibre.android.maps.MapLibreMap.OnCameraMoveStartedListener.REASON_
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM
+import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
+import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
+import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
+import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.iconImage
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Geometry
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
 
 /** Draws `<region>.pmtiles` with the style in `style/`, both from [dataDir]. */
 class MapLibreSource(context: Context, private val region: Region, private val dataDir: File) : MapSource {
@@ -57,13 +79,17 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     override fun Map(
         position: Position?,
         following: Boolean,
+        destination: GeoPoint?,
+        route: Route?,
         onFollowingLost: () -> Unit,
+        onLongPress: (GeoPoint) -> Unit,
         onError: (String) -> Unit,
         padding: PaddingValues,
         modifier: Modifier,
     ) {
         val context = LocalContext.current
         val currentOnFollowingLost by rememberUpdatedState(onFollowingLost)
+        val currentOnLongPress by rememberUpdatedState(onLongPress)
         val currentOnError by rememberUpdatedState(onError)
         // Latitude, longitude and zoom, kept when Android recreates the app.
         var camera by rememberSaveable { mutableStateOf(doubleArrayOf(region.center.lat, region.center.lon, 13.0)) }
@@ -94,7 +120,13 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                     map.addOnCameraIdleListener {
                         map.cameraPosition.let { c -> c.target?.let { camera = doubleArrayOf(it.latitude, it.longitude, c.zoom) } }
                     }
+                    map.addOnMapLongClickListener { point ->
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        currentOnLongPress(GeoPoint(point.latitude, point.longitude))
+                        true
+                    }
                     map.setStyle(Style.Builder().fromJson(loadStyle())) { style ->
+                        prepareRoute(context, style) // before the dot, so the dot is drawn on top
                         prepareDot(context, map, style) { currentOnFollowingLost() }
                         ready = map
                     }
@@ -104,6 +136,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
         MapViewLifecycle(view)
         val density = LocalDensity.current
+        val direction = LocalLayoutDirection.current
         AndroidView(factory = { view }, modifier = modifier) {
             val top = with(density) { (padding.calculateTopPadding() + 12.dp).roundToPx() }
             val side = with(density) { 12.dp.roundToPx() }
@@ -115,11 +148,55 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
         LaunchedEffect(ready, position) { ready?.showDot(position) }
         LaunchedEffect(ready, position != null, following) { ready?.follow(following && position != null) }
+        LaunchedEffect(ready, destination) { ready?.show(DESTINATION, destination?.let { Point.fromLngLat(it.lon, it.lat) }) }
+        LaunchedEffect(ready, route) {
+            val line = route?.let { r -> LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) }) }
+            ready?.show(ROUTE, line)
+            if (line != null) ready?.fit(line, with(density) {
+                intArrayOf(
+                    padding.calculateLeftPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                    padding.calculateTopPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+                    padding.calculateRightPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                    padding.calculateBottomPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+                )
+            })
+        }
     }
 
     private fun loadStyle() = styleFile.readText()
         .replace("{DATA_DIR}", dataDir.path)
         .replace("{REGION}", region.name)
+
+    private fun prepareRoute(context: Context, style: Style) {
+        style.addSource(GeoJsonSource(ROUTE))
+        style.addSource(GeoJsonSource(DESTINATION))
+        val firstLabel = style.layers.first { it is SymbolLayer }.id
+        for ((id, color, width) in listOf(Triple("route-casing", ROUTE_CASING_COLOR, 9f), Triple("route-line", ROUTE_COLOR, 6f))) {
+            val line = LineLayer(id, ROUTE).withProperties(
+                lineColor(color), lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+            )
+            style.addLayerBelow(line, firstLabel)
+        }
+        style.addImage(DESTINATION, checkNotNull(context.getDrawable(R.drawable.ic_destination)))
+        style.addLayer(
+            SymbolLayer(DESTINATION, DESTINATION).withProperties(
+                iconImage(DESTINATION), iconAnchor(ICON_ANCHOR_BOTTOM), iconAllowOverlap(true), iconIgnorePlacement(true),
+            ),
+        )
+    }
+
+    /** Puts [shape] into one of the sources made by [prepareRoute], or empties it. */
+    private fun MapLibreMap.show(source: String, shape: Geometry?) {
+        val features = listOfNotNull(shape?.let { Feature.fromGeometry(it) })
+        style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    /** [padding] is left, top, right, bottom in pixels. */
+    private fun MapLibreMap.fit(line: LineString, padding: IntArray) {
+        val camera = getCameraForGeometry(line, padding) ?: return
+        val zoom = minOf(camera.zoom, MAX_FIT_ZOOM) // a very short route would zoom in all the way
+        animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(camera).zoom(zoom).build()), 750)
+    }
 
     private fun prepareDot(context: Context, map: MapLibreMap, style: Style, onFollowingLost: () -> Unit) {
         map.locationComponent.apply {
@@ -178,6 +255,12 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val MIN_ZOOM = 8.0
         const val MAX_ZOOM = 20.0
         const val FOLLOW_ZOOM = 15.0
+        const val MAX_FIT_ZOOM = 17.0
+        val FIT_MARGIN = 48.dp // room for the pin
+        const val ROUTE = "route" // ids of our own sources, layers and images
+        const val DESTINATION = "destination"
+        val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
+        val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background
     }
 }
