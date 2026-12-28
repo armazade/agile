@@ -19,3 +19,6 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+
+# Private planning notes
+docs/epics/
