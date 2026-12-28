@@ -44,7 +44,7 @@ kreuzberg | Kreuzberg | Friedrichshain-Kreuzberg | 1
 köpenick | Köpenick | Treptow-Köpenick | 3
 
 # Alternative names
-kadewe | Kaufhaus des Westens | Schöneberg | 2
+kadewe | Kaufhaus des Westens | Schöneberg | 1
 alex | Alexanderplatz | Mitte | 2
 zob | Zentraler Omnibusbahnhof Berlin | Westend | 1
 kotti | Kottbusser Tor | Kreuzberg | 1

@@ -23,12 +23,14 @@ const FIND_PLACES: &str = "
             WHEN instr(p.aliases, '|' || :typed) THEN 1
             ELSE 2
         END AS tier,
+        -- Stops and taxi stands are named after the place they serve, which should come first.
+        p.kind IN ('bus_stop', 'tram_stop', 'taxi') AS is_stop,
         (p.lat - :lat) * (p.lat - :lat)
             + (p.lon - :lon) * (p.lon - :lon) * :lon_scale AS distance
     FROM place_fts JOIN place p ON p.id = place_fts.rowid
     WHERE place_fts MATCH :match
         AND (NOT :with_addresses OR EXISTS (SELECT 1 FROM address WHERE street_id = p.id))
-    ORDER BY tier, distance, p.id
+    ORDER BY tier, is_stop, distance, p.id
     LIMIT :limit";
 
 const FIND_ADDRESSES: &str = "
@@ -43,6 +45,7 @@ pub struct SearchIndex {
 struct Hit {
     id: i64,
     tier: u8,
+    is_stop: bool,
     distance: f64,
     place: Place,
 }
@@ -72,7 +75,8 @@ impl SearchIndex {
     }
 
     /// Finds places for what the user has typed so far, best first: exact name, then name
-    /// prefix, then other matches, each ordered by distance to `(lat, lon)`.
+    /// prefix, then other matches. Within each, stops come last, and the rest is ordered by
+    /// distance to `(lat, lon)`.
     pub fn search(&self, query: &str, (lat, lon): (f64, f64), limit: usize) -> Result<Vec<Place>> {
         let normalized = normalize(query);
         if normalized.is_empty() {
@@ -93,6 +97,7 @@ impl SearchIndex {
 
         hits.sort_by(|a, b| {
             (a.tier.cmp(&b.tier))
+                .then(a.is_stop.cmp(&b.is_stop))
                 .then(a.distance.total_cmp(&b.distance))
                 .then(a.id.cmp(&b.id))
         });
@@ -176,6 +181,7 @@ impl SearchIndex {
             hits.push(Hit {
                 id: street.id,
                 tier: street.tier.max(number_tier),
+                is_stop: false,
                 distance: near.distance(lat, lon),
                 place: Place {
                     name: format!("{} {}", street.place.name, row.get::<_, String>(0)?),
@@ -195,7 +201,8 @@ fn read_hit(row: &Row) -> Result<Hit> {
     Ok(Hit {
         id: row.get(0)?,
         tier: row.get::<_, u8>(7)?.min(OTHER),
-        distance: row.get(8)?,
+        is_stop: row.get(8)?,
+        distance: row.get(9)?,
         place: Place {
             name: row.get(1)?,
             kind: row.get(2)?,
@@ -315,6 +322,24 @@ mod tests {
                 "Torweg, D",
                 "Am Tor, D"
             ]
+        );
+    }
+
+    #[test]
+    fn stops_come_after_equally_good_matches() {
+        let index = index(
+            &[
+                ("Tor", "bus_stop", "Stop", 0.0),
+                ("Tor", "taxi", "Taxi", 0.1),
+                ("Tor", "square", "Square", 5.0),
+                ("Torweg", "street", "D", 0.0),
+            ],
+            &[],
+        );
+        // But a stop with the exact name still beats a longer name.
+        assert_eq!(
+            names(&index, "tor"),
+            ["Tor, Square", "Tor, Stop", "Tor, Taxi", "Torweg, D"]
         );
     }
 

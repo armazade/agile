@@ -94,3 +94,8 @@ Data: berlin-261226.
 The slowest are single letters. Cold start, same conditions for both: M3 build 1414 to 1511 ms
 (8 starts, median 1469), M4 build 1418 to 1520 ms (10 starts, median 1474). Unchanged within the
 noise; 4 of 10 M4 starts and 2 of 8 M3 starts miss the 1.5 s target.
+
+## 2026-12-28, stops ranked last, Fairphone 6 (Android 16, BP2A.250805.005)
+
+Same method and data as the M4 search run above, 537 keystrokes, one round: p50 3.0 ms,
+p95 21.2 ms, p99 28.6 ms, max 37.0 ms. Target met (p95 < 50 ms).
