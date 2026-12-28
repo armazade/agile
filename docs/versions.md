@@ -23,6 +23,7 @@
 | MapLibre android-sdk-opengl | 13.8.1 | BSD | `app/build.gradle.kts` |
 | valhalla-mobile | 0.6.6 (Valhalla 3.9.2) | MIT | `app/build.gradle.kts` |
 | JNA | 5.19.1 | Apache-2.0/LGPL-2.1 | `app/build.gradle.kts` |
+| JUnit (laptop tests only; brings Hamcrest 1.3, BSD-3) | 4.13.2 | EPL-1.0 | `app/build.gradle.kts` |
 
 Laptop only, from Homebrew: colima 0.10.3, docker CLI 29.10.2,
 android-commandlinetools, android-platform-tools 37.0.3.

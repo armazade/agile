@@ -1,0 +1,134 @@
+package dev.offlinemaps
+
+import androidx.compose.runtime.saveable.SaverScope
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MapScreenStateTest {
+    private val cafe = Place("Café Anna", "cafe", "Mitte", "10115", GeoPoint(52.53, 13.40))
+    private val a = GeoPoint(52.50, 13.30)
+    private val b = GeoPoint(52.51, 13.45)
+    private val here = GeoPoint(52.52, 13.41)
+    private val found = RouteResult.Found(Route(listOf(here, a), 1200.0, 900.0))
+
+    private fun routed(to: GeoPoint, state: MapScreenState = MapScreenState()) = state.apply {
+        longPress(to)
+        routeStarted(here)
+        routeFinished(to, mode, found)
+    }
+
+    @Test fun `showing a place closes the search, drops the route and stops following`() {
+        val s = routed(a)
+        s.openSearch()
+        s.follow()
+        s.show(cafe)
+        assertFalse(s.searching)
+        assertFalse(s.following)
+        assertNull(s.destination)
+        assertNull(s.route)
+        assertEquals(cafe.point, s.pin)
+    }
+
+    @Test fun `a long-press forgets the place and pins the destination`() {
+        val s = MapScreenState().apply { show(cafe) }
+        s.longPress(a)
+        assertNull(s.place)
+        assertEquals(a, s.pin)
+        assertTrue(s.waiting)
+    }
+
+    @Test fun `a new destination never shows the old route`() {
+        val s = routed(a)
+        assertEquals(found.route, s.route)
+        s.longPress(b)
+        assertNull(s.route)
+        assertNull(s.start)
+        assertTrue(s.waiting)
+    }
+
+    @Test fun `an answer for an earlier destination or mode is dropped`() {
+        val s = routed(a)
+        s.longPress(b)
+        s.routeFinished(a, TravelMode.WALK, found)
+        assertNull(s.result)
+        s.changeMode(TravelMode.BIKE)
+        s.routeFinished(b, TravelMode.WALK, found)
+        assertNull(s.result)
+        s.routeFinished(b, TravelMode.BIKE, RouteResult.NotFound)
+        assertEquals(RouteResult.NotFound, s.result)
+    }
+
+    @Test fun `changing the mode asks again from the same start`() {
+        val s = routed(a)
+        s.changeMode(TravelMode.CAR)
+        assertNull(s.result)
+        assertEquals(here, s.start)
+        assertEquals(a, s.destination)
+    }
+
+    @Test fun `a found route stops following, a failed one does not`() {
+        val s = MapScreenState().apply { follow(); longPress(a) }
+        s.routeFinished(a, s.mode, RouteResult.NotFound)
+        assertTrue(s.following)
+        s.changeMode(TravelMode.BIKE)
+        s.routeFinished(a, s.mode, found)
+        assertFalse(s.following)
+    }
+
+    @Test fun `closing the route returns to the place`() {
+        val s = MapScreenState().apply { show(cafe); routeToPlace() }
+        assertEquals(cafe.point, s.destination)
+        s.closeRoute()
+        assertNull(s.destination)
+        assertEquals(cafe, s.place)
+    }
+
+    @Test fun `back leaves the search, then the route, then the place`() {
+        val s = MapScreenState().apply { show(cafe); routeToPlace(); openSearch() }
+        s.back()
+        assertFalse(s.searching)
+        assertEquals(cafe.point, s.destination)
+        s.back()
+        assertNull(s.destination)
+        assertEquals(cafe, s.place)
+        s.back()
+        assertNull(s.place)
+        assertFalse(s.canGoBack)
+    }
+
+    @Test fun `clear removes the place and the route`() {
+        val s = MapScreenState().apply { show(cafe); routeToPlace() }
+        s.clear()
+        assertNull(s.pin)
+        assertFalse(s.canGoBack)
+    }
+
+    @Test fun `routing to a place needs a place`() {
+        val s = MapScreenState().apply { routeToPlace() }
+        assertNull(s.destination)
+    }
+
+    @Test fun `saving keeps the choices and leaves the route to be worked out again`() {
+        val s = routed(a).apply { show(cafe); routeToPlace(); changeMode(TravelMode.BIKE); openSearch(); follow() }
+        s.routeFinished(cafe.point, TravelMode.BIKE, RouteResult.NotFound)
+        val saved = with(MapScreenState.Saver) { SaverScope { true }.save(s) }!!
+        val r = MapScreenState.Saver.restore(saved)!!
+        assertTrue(r.searching)
+        assertTrue(r.following)
+        assertEquals(TravelMode.BIKE, r.mode)
+        assertEquals(cafe, r.place)
+        assertEquals(cafe.point, r.destination)
+        assertNull(r.result)
+        assertTrue(r.waiting)
+    }
+
+    @Test fun `an empty state survives saving`() {
+        val saved = with(MapScreenState.Saver) { SaverScope { true }.save(MapScreenState()) }!!
+        val r = MapScreenState.Saver.restore(saved)!!
+        assertNull(r.pin)
+        assertFalse(r.canGoBack)
+    }
+}

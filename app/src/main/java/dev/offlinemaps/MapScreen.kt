@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -69,20 +68,11 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
 
     var permitted by remember { mutableStateOf(gps.permitted()) }
     var state by remember { mutableStateOf(GpsState(enabled = true)) }
-    var following by rememberSaveable { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    var searching by rememberSaveable { mutableStateOf(false) }
-    // The search result being shown. Stays while a route to it is shown.
-    var place by rememberSaveable(stateSaver = PlaceSaver) { mutableStateOf(null) }
+    val ui = rememberSaveable(saver = MapScreenState.Saver) { MapScreenState() }
     var center by remember { mutableStateOf(region.center) }
     val moves = remember { Channel<GeoPoint>(CONFLATED) }
-
-    var destination by rememberSaveable(stateSaver = GeoPointSaver) { mutableStateOf(null) }
-    var mode by rememberSaveable { mutableStateOf(TravelMode.WALK) }
-    var result by remember { mutableStateOf<RouteResult?>(null) }
-    // Where the route to the current destination began. Lets the mode change while GPS is lost.
-    var start by remember(destination) { mutableStateOf<GeoPoint?>(null) }
     var panelHeight by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(permitted) {
@@ -108,7 +98,7 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
     }
 
     fun follow() {
-        if (gps.enabled()) following = true
+        if (gps.enabled()) ui.follow()
         else offerSettings(R.string.location_off, R.string.turn_on, Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
     }
 
@@ -136,17 +126,16 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
 
     // The route starts where the phone is now and stays as it is while the phone moves.
     val here by rememberUpdatedState(position?.point.takeUnless { outside })
-    LaunchedEffect(destination, mode) {
-        result = null
-        val to = destination ?: return@LaunchedEffect
-        val from = here ?: start ?: snapshotFlow { here }.filterNotNull().first()
-        start = from
-        result = router.route(from, to, mode)
-        if (result is RouteResult.Found) following = false // the map shows the whole route instead
+    LaunchedEffect(ui.destination, ui.mode) {
+        val to = ui.destination ?: return@LaunchedEffect
+        val mode = ui.mode
+        val from = here ?: ui.start ?: snapshotFlow { here }.filterNotNull().first()
+        ui.routeStarted(from)
+        ui.routeFinished(to, mode, router.route(from, to, mode))
     }
 
-    fun routeTo(point: GeoPoint) {
-        destination = point
+    // A route needs the position, so ask for whatever is missing.
+    fun askForPosition() {
         if (!permitted) {
             followOnceAllowed = false
             askPermission.launch(GpsPositions.PERMISSIONS)
@@ -155,39 +144,25 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
         }
     }
 
-    fun show(found: Place) {
-        searching = false
-        destination = null
-        following = false
-        place = found
-        moves.trySend(found.point)
-    }
-
-    BackHandler(enabled = searching || destination != null || place != null) {
-        when {
-            searching -> searching = false
-            destination != null -> destination = null // back to the place, if there is one
-            else -> place = null
-        }
-    }
+    BackHandler(enabled = ui.canGoBack) { ui.back() }
 
     // Without the keyboard, which only covers the map while searching.
     val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     val direction = LocalLayoutDirection.current
-    val panelPadding = with(LocalDensity.current) { if (destination != null || place != null) panelHeight.toDp() else 0.dp }
+    val panelPadding = with(LocalDensity.current) { if (ui.pin != null) panelHeight.toDp() else 0.dp }
 
     Box(Modifier.fillMaxSize()) {
         map.Map(
             position = position,
-            following = following && !outside,
-            pin = destination ?: place?.point,
-            route = (result as? RouteResult.Found)?.route,
+            following = ui.following && !outside,
+            pin = ui.pin,
+            route = ui.route,
             moves = remember { moves.receiveAsFlow() },
             onCenter = { center = it },
-            onFollowingLost = { following = false },
+            onFollowingLost = ui::stopFollowing,
             onLongPress = {
-                place = null
-                routeTo(it)
+                ui.longPress(it)
+                askForPosition()
             },
             onError = { error = it },
             padding = PaddingValues(
@@ -200,23 +175,19 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
         )
         Box(Modifier.fillMaxSize().padding(bars)) {
             // While a route is waiting for the position, the panel says so.
-            val waiting = destination != null && result == null
-            val message = error ?: locationProblem.takeIf { following && permitted && state.enabled && !waiting }
+            val message = error ?: locationProblem.takeIf { ui.following && permitted && state.enabled && !ui.waiting }
             Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SearchBar(
-                    place?.name,
-                    onOpen = { searching = true },
-                    onClear = {
-                        place = null
-                        destination = null
-                    },
+                    ui.place?.name,
+                    onOpen = ui::openSearch,
+                    onClear = ui::clear,
                     Modifier,
                 )
                 if (message != null) Message(message, Modifier.padding(top = 12.dp))
             }
 
             Column(Modifier.align(Alignment.BottomCenter)) {
-                val active = following && position != null && !outside
+                val active = ui.following && position != null && !outside
                 FloatingActionButton(
                     onClick = {
                         followOnceAllowed = true
@@ -235,33 +206,34 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
                     style = MaterialTheme.typography.labelSmall,
                 )
                 val panel = Modifier.fillMaxWidth().onSizeChanged { panelHeight = it.height }.padding(12.dp)
-                val shown = place
-                if (destination != null) {
-                    val text = when (val r = result) {
+                val shown = ui.place
+                if (ui.destination != null) {
+                    val text = when (val r = ui.result) {
                         is RouteResult.Found -> r.route.summary()
                         RouteResult.NotFound -> stringResource(R.string.no_route)
                         is RouteResult.Failed -> stringResource(R.string.routing_failed, r.reason)
                         null -> locationProblem ?: stringResource(R.string.calculating_route)
                     }
-                    RoutePanel(text, mode, onMode = { mode = it }, onClose = { destination = null }, panel)
+                    RoutePanel(text, ui.mode, onMode = ui::changeMode, onClose = ui::closeRoute, panel)
                 } else if (shown != null) {
-                    PlacePanel(shown, onRoute = { routeTo(shown.point) }, onClose = { place = null }, panel)
+                    val route = {
+                        ui.routeToPlace()
+                        askForPosition()
+                    }
+                    PlacePanel(shown, onRoute = route, onClose = ui::closePlace, panel)
                 }
             }
         }
-        if (searching) SearchPanel(search, center, place?.name.orEmpty(), onPlace = ::show, onClose = { searching = false })
+        if (ui.searching) {
+            val show = { found: Place ->
+                ui.show(found)
+                moves.trySend(found.point)
+                Unit
+            }
+            SearchPanel(search, center, ui.place?.name.orEmpty(), onPlace = show, onClose = ui::closeSearch)
+        }
     }
 }
-
-private val GeoPointSaver = Saver<GeoPoint?, DoubleArray>(
-    save = { point -> point?.let { doubleArrayOf(it.lat, it.lon) } },
-    restore = { GeoPoint(it[0], it[1]) },
-)
-
-private val PlaceSaver = Saver<Place?, ArrayList<Any>>(
-    save = { place -> place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon) } },
-    restore = { Place(it[0] as String, it[1] as String, it[2] as String, it[3] as String, GeoPoint(it[4] as Double, it[5] as Double)) },
-)
 
 @Composable
 private fun Message(text: String, modifier: Modifier) {

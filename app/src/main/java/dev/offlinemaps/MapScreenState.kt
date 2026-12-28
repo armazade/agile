@@ -1,0 +1,153 @@
+package dev.offlinemaps
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.setValue
+
+/**
+ * What the map screen shows: the search, the picked place, the destination with its route, and
+ * whether the camera follows the phone. Every change goes through a method here, so the rules
+ * between them are in one place. Nothing in here needs a phone, so it is tested on the laptop.
+ */
+@Stable
+class MapScreenState {
+    var searching by mutableStateOf(false)
+        private set
+
+    /** The search result being shown. Stays while a route to it is shown. */
+    var place by mutableStateOf<Place?>(null)
+        private set
+
+    var destination by mutableStateOf<GeoPoint?>(null)
+        private set
+
+    var mode by mutableStateOf(TravelMode.WALK)
+        private set
+
+    /** The answer for the current [destination] and [mode]; null while it is being worked out. */
+    var result by mutableStateOf<RouteResult?>(null)
+        private set
+
+    /** Where the route to the current destination began. Lets the mode change while GPS is lost. */
+    var start by mutableStateOf<GeoPoint?>(null)
+        private set
+
+    var following by mutableStateOf(false)
+        private set
+
+    val pin get() = destination ?: place?.point
+    val route get() = (result as? RouteResult.Found)?.route
+
+    /** A destination is set and its route is not there yet. */
+    val waiting get() = destination != null && result == null
+    val canGoBack get() = searching || destination != null || place != null
+
+    fun openSearch() {
+        searching = true
+    }
+
+    fun closeSearch() {
+        searching = false
+    }
+
+    /** Shows a search result in place of whatever was shown. The caller moves the map there. */
+    fun show(found: Place) {
+        searching = false
+        routeTo(null)
+        following = false
+        place = found
+    }
+
+    /** A long-press routes to that point and forgets the picked place. */
+    fun longPress(point: GeoPoint) {
+        place = null
+        routeTo(point)
+    }
+
+    fun routeToPlace() {
+        routeTo(place?.point ?: return)
+    }
+
+    fun changeMode(to: TravelMode) {
+        if (to == mode) return
+        mode = to
+        result = null
+    }
+
+    /** Back to the place, if there is one. */
+    fun closeRoute() = routeTo(null)
+
+    fun closePlace() {
+        place = null
+    }
+
+    fun clear() {
+        place = null
+        routeTo(null)
+    }
+
+    /** One step back: out of the search, then off the route, then off the place. */
+    fun back() {
+        when {
+            searching -> searching = false
+            destination != null -> routeTo(null)
+            else -> place = null
+        }
+    }
+
+    fun follow() {
+        following = true
+    }
+
+    fun stopFollowing() {
+        following = false
+    }
+
+    /** The route for the current destination and mode is being worked out from [from]. */
+    fun routeStarted(from: GeoPoint) {
+        start = from
+    }
+
+    /** The router's answer for [to] by [by]. Dropped if the user has moved on since it was asked for. */
+    fun routeFinished(to: GeoPoint, by: TravelMode, answer: RouteResult) {
+        if (to != destination || by != mode) return
+        result = answer
+        if (answer is RouteResult.Found) following = false // the map shows the whole route instead
+    }
+
+    // The route and its start belong to one destination, so they go when it changes.
+    private fun routeTo(point: GeoPoint?) {
+        if (point == destination) return
+        destination = point
+        result = null
+        start = null
+    }
+
+    companion object {
+        /** Keeps what the user chose. The route is worked out again after a restore. */
+        val Saver = Saver<MapScreenState, ArrayList<Any?>>(
+            save = { s ->
+                arrayListOf(
+                    s.searching,
+                    s.following,
+                    s.mode,
+                    s.place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon) },
+                    s.destination?.run { doubleArrayOf(lat, lon) },
+                )
+            },
+            restore = { saved ->
+                MapScreenState().apply {
+                    searching = saved[0] as Boolean
+                    following = saved[1] as Boolean
+                    mode = saved[2] as TravelMode
+                    place = (saved[3] as List<*>?)?.let {
+                        Place(it[0] as String, it[1] as String, it[2] as String, it[3] as String, GeoPoint(it[4] as Double, it[5] as Double))
+                    }
+                    destination = (saved[4] as DoubleArray?)?.let { GeoPoint(it[0], it[1]) }
+                }
+            },
+        )
+    }
+}

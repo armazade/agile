@@ -32,4 +32,5 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk-opengl:13.8.1")
     implementation("io.github.rallista:valhalla-mobile:0.6.6")
     implementation("net.java.dev.jna:jna:5.19.1@aar")
+    testImplementation("junit:junit:4.13.2") // laptop tests only, not in the APK
 }
