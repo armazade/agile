@@ -1,11 +1,32 @@
 package dev.offlinemaps
 
-/** [kind] is "street", "square", "address", or the OpenStreetMap value such as "fast_food". */
-data class Place(val name: String, val kind: String, val district: String, val postcode: String, val point: GeoPoint)
+/**
+ * [kind] is "street", "square", "address", or the OpenStreetMap value such as "fast_food".
+ * [name] is empty for useful things that have none, such as most public toilets.
+ */
+data class Place(val name: String, val kind: String, val district: String, val postcode: String, val point: GeoPoint) {
+    /** For example "Fast food". */
+    val kindLabel get() = when (kind) {
+        "atm" -> "ATM"
+        else -> kind.replace('_', ' ').replace(";", ", ").replaceFirstChar(Char::uppercaseChar)
+    }
+
+    /** What to call the place on screen. */
+    val title get() = name.ifEmpty { kindLabel }
+}
+
+/** Kinds of places people look for. Which places belong to one is up to the search engine. */
+enum class Category {
+    COFFEE, RESTAURANT, FAST_FOOD, BAR, SUPERMARKET, BAKERY, PHARMACY, DOCTOR, CASH, TOILET, DRINKING_WATER, HOTEL, PARK,
+    CULTURE, BIKE,
+}
+
+/** All places of a [category], or only those in the district [area]. */
+data class CategoryOffer(val category: Category, val area: String? = null)
 
 sealed interface SearchResult {
-    /** Best match first; empty if nothing matches. */
-    data class Found(val places: List<Place>) : SearchResult
+    /** Best match first; empty if nothing matches. [offers] are the categories that fit what was typed. */
+    data class Found(val places: List<Place>, val offers: List<CategoryOffer> = emptyList()) : SearchResult
 
     /** The engine or its data is broken. */
     data class Failed(val reason: String) : SearchResult
@@ -18,4 +39,7 @@ interface PlaceSearch {
      * distance to [near]. Safe to call from the main thread.
      */
     suspend fun search(query: String, near: GeoPoint): SearchResult
+
+    /** The places of a category that are closest to [near], closest first. Safe to call from the main thread. */
+    suspend fun nearby(offer: CategoryOffer, near: GeoPoint): SearchResult
 }

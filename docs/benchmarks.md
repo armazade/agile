@@ -99,3 +99,18 @@ noise; 4 of 10 M4 starts and 2 of 8 M3 starts miss the 1.5 s target.
 
 Same method and data as the M4 search run above, 537 keystrokes, one round: p50 3.0 ms,
 p95 21.2 ms, p99 28.6 ms, max 37.0 ms. Target met (p95 < 50 ms).
+
+## 2026-12-29, B1 categories, laptop (Apple M4)
+
+`cli bench`, the same 40 queries as in M1 with alternative names, 528 keystrokes, 5 rounds, two
+runs. Each keystroke now also looks for categories. Data: berlin-261226.
+
+| What | Run 1 | Run 2 | Target (on device) |
+|---|---|---|---|
+| Search p50 | 0.22 ms | 0.21 ms | |
+| Search p95 | 5.1 ms | 5.2 ms | < 50 ms |
+| Search p99 | 8.9 ms | 8.3 ms | |
+| Search max | 63 ms | 30 ms | |
+| Nearest 10 of a category, median / max of all 15 | 0.17 / 2.0 ms | 0.16 / 0.5 ms | |
+
+`search.db` grew from 41.2 to 45.6 MB. Not measured on the phone yet.

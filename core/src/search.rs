@@ -2,8 +2,9 @@ use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags, Result, Row, named_params, params};
 
+use crate::category;
 use crate::normalize::is_letter;
-use crate::{Place, normalize};
+use crate::{CategoryOffer, Place, normalize};
 
 /// How well a result matches; lower is better.
 const EXACT: u8 = 0;
@@ -37,6 +38,22 @@ const FIND_ADDRESSES: &str = "
     SELECT number, postcode, lat, lon, norm = ?2 FROM address
     WHERE street_id = ?1 AND norm >= ?2 AND norm < ?2 || char(0x10ffff)";
 
+/// `{kinds}` is replaced by a list of constants. The inner query needs only the index
+/// `place_kind`, so a category with thousands of places stays fast.
+const FIND_NEARBY: &str = "
+    SELECT p.name, p.kind, p.district, p.postcode, p.lat, p.lon
+    FROM (
+        SELECT id, (lat - :lat) * (lat - :lat)
+            + (lon - :lon) * (lon - :lon) * :lon_scale AS distance
+        FROM place
+        WHERE kind IN ({kinds})
+            -- A district is 'Kreuzberg, Friedrichshain-Kreuzberg'; either name will do.
+            AND (:area IS NULL OR instr(', ' || district || ', ', ', ' || :area || ', '))
+        ORDER BY distance, id
+        LIMIT :limit
+    ) AS nearest JOIN place p ON p.id = nearest.id
+    ORDER BY nearest.distance, p.id";
+
 /// A search index opened for reading.
 pub struct SearchIndex {
     db: Connection,
@@ -60,6 +77,14 @@ struct Near {
 }
 
 impl Near {
+    fn new((lat, lon): (f64, f64)) -> Self {
+        Self {
+            lat,
+            lon,
+            lon_scale: lat.to_radians().cos().powi(2),
+        }
+    }
+
     fn distance(self, lat: f64, lon: f64) -> f64 {
         (lat - self.lat).powi(2) + (lon - self.lon).powi(2) * self.lon_scale
     }
@@ -76,17 +101,13 @@ impl SearchIndex {
 
     /// Finds places for what the user has typed so far, best first: exact name, then name
     /// prefix, then other matches. Within each, stops come last, and the rest is ordered by
-    /// distance to `(lat, lon)`.
-    pub fn search(&self, query: &str, (lat, lon): (f64, f64), limit: usize) -> Result<Vec<Place>> {
+    /// distance to `near`.
+    pub fn search(&self, query: &str, near: (f64, f64), limit: usize) -> Result<Vec<Place>> {
         let normalized = normalize(query);
         if normalized.is_empty() {
             return Ok(Vec::new());
         }
-        let near = Near {
-            lat,
-            lon,
-            lon_scale: lat.to_radians().cos().powi(2),
-        };
+        let near = Near::new(near);
         let words: Vec<&str> = normalized.split(' ').collect();
 
         // "castr" may be "Castrasse" or the start of "Castrop". Matching the unexpanded
@@ -103,6 +124,41 @@ impl SearchIndex {
         });
         hits.truncate(limit);
         Ok(hits.into_iter().map(|hit| hit.place).collect())
+    }
+
+    /// Categories that fit what the user has typed so far: "coffee", "kaff", "coffee kreuzberg".
+    /// Pass one to [`SearchIndex::nearby`] to get its places.
+    pub fn offers(&self, query: &str) -> Result<Vec<CategoryOffer>> {
+        category::offers(&normalize(query), || {
+            self.db
+                .prepare_cached("SELECT name FROM district")?
+                .query_map([], |row| row.get(0))?
+                .collect()
+        })
+    }
+
+    /// The places of a category that are closest to `near`, closest first.
+    pub fn nearby(
+        &self,
+        offer: &CategoryOffer,
+        near: (f64, f64),
+        limit: usize,
+    ) -> Result<Vec<Place>> {
+        let near = Near::new(near);
+        let kinds = format!("'{}'", offer.category.kinds().join("', '"));
+        self.db
+            .prepare_cached(&FIND_NEARBY.replace("{kinds}", &kinds))?
+            .query_map(
+                named_params! {
+                    ":lat": near.lat,
+                    ":lon": near.lon,
+                    ":lon_scale": near.lon_scale,
+                    ":area": offer.area,
+                    ":limit": limit as i64,
+                },
+                |row| read_place(row, 0),
+            )?
+            .collect()
     }
 
     /// `with_addresses` keeps only streets that have house numbers.
@@ -203,14 +259,19 @@ fn read_hit(row: &Row) -> Result<Hit> {
         tier: row.get::<_, u8>(7)?.min(OTHER),
         is_stop: row.get(8)?,
         distance: row.get(9)?,
-        place: Place {
-            name: row.get(1)?,
-            kind: row.get(2)?,
-            district: row.get(3)?,
-            postcode: row.get(4)?,
-            lat: row.get(5)?,
-            lon: row.get(6)?,
-        },
+        place: read_place(row, 1)?,
+    })
+}
+
+/// Reads name, kind, district, postcode, lat and lon, beginning at column `first`.
+fn read_place(row: &Row, first: usize) -> Result<Place> {
+    Ok(Place {
+        name: row.get(first)?,
+        kind: row.get(first + 1)?,
+        district: row.get(first + 2)?,
+        postcode: row.get(first + 3)?,
+        lat: row.get(first + 4)?,
+        lon: row.get(first + 5)?,
     })
 }
 
@@ -449,6 +510,33 @@ mod tests {
         assert_eq!(names(&index, "kudamm 12"), ["Kurfürstendamm 12, Halensee"]);
         // Bars in the query must not match the separators.
         assert!(names(&index, "|").is_empty());
+    }
+
+    #[test]
+    fn categories() {
+        let index = index(
+            &[
+                ("Far", "cafe", "Kreuzberg, Friedrichshain-Kreuzberg", 5.0),
+                ("Near", "coffee", "Mitte", 1.0),
+                ("Coffee Street", "street", "Mitte", 0.0),
+                ("", "toilets", "Mitte", 2.0),
+            ],
+            &[],
+        );
+        let nearby = |query: &str, limit| -> Vec<String> {
+            let offers = index.offers(query).unwrap();
+            assert_eq!(offers.len(), 1, "{query}");
+            let places = index.nearby(&offers[0], CENTRE, limit).unwrap();
+            places.into_iter().map(|p| p.name).collect()
+        };
+        assert_eq!(nearby("coffee", 10), ["Near", "Far"]);
+        assert_eq!(nearby("coffee", 1), ["Near"]);
+        assert_eq!(nearby("coffee kreuzberg", 10), ["Far"]);
+        assert_eq!(nearby("coffee friedrichshain-kreuzberg", 10), ["Far"]);
+        // Without a name, but found by category. A search by name still finds only names.
+        assert_eq!(nearby("toilets", 10), [""]);
+        assert!(names(&index, "toilets").is_empty());
+        assert_eq!(names(&index, "coffee"), ["Coffee Street, Mitte"]);
     }
 
     #[test]

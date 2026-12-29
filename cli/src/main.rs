@@ -11,13 +11,14 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
-use maps_core::SearchIndex;
+use maps_core::{Category, CategoryOffer, Place, SearchIndex};
 
 use crate::region::{Region, parse_position};
 
 const USAGE: &str = "usage:
   cli build-index [--region NAME]
   cli search QUERY [--near LAT,LON] [--region NAME]
+  cli nearby CATEGORY [--near LAT,LON] [--region NAME]
   cli bench [--region NAME]";
 
 const RESULTS: usize = 10;
@@ -43,6 +44,7 @@ fn run(mut args: Vec<String>) -> Result<(), Box<dyn Error>> {
     match args[..] {
         ["build-index"] => build::build_index(&region),
         ["search", query] => search(&region, query, near),
+        ["nearby", query] => nearby(&region, query, near),
         ["bench"] => bench(&region),
         _ => Err(USAGE.into()),
     }
@@ -68,19 +70,47 @@ fn open(region: &Region) -> Result<SearchIndex, String> {
 fn search(region: &Region, query: &str, near: (f64, f64)) -> Result<(), Box<dyn Error>> {
     let index = open(region)?;
     let started = Instant::now();
+    let offers = index.offers(query)?;
     let places = index.search(query, near, RESULTS)?;
     let elapsed = started.elapsed();
-    for p in &places {
+    for offer in &offers {
+        println!("> {}", describe(offer));
+    }
+    print_places(&places);
+    println!("{} results in {elapsed:.1?}", places.len());
+    Ok(())
+}
+
+/// Lists the places of the first category that `query` offers, such as "coffee kreuzberg".
+fn nearby(region: &Region, query: &str, near: (f64, f64)) -> Result<(), Box<dyn Error>> {
+    let index = open(region)?;
+    let offers = index.offers(query)?;
+    let offer = offers.first().ok_or("no such category")?;
+    let started = Instant::now();
+    let places = index.nearby(offer, near, RESULTS)?;
+    let elapsed = started.elapsed();
+    println!("> {}", describe(offer));
+    print_places(&places);
+    println!("{} results in {elapsed:.1?}", places.len());
+    Ok(())
+}
+
+fn describe(offer: &CategoryOffer) -> String {
+    let area = offer.area.as_deref().unwrap_or("everywhere");
+    format!("{:?}, {area}", offer.category)
+}
+
+fn print_places(places: &[Place]) {
+    for p in places {
         println!(
             "{:<40} {:<16} {:<36} {:<6} {:.5},{:.5}",
             p.name, p.kind, p.district, p.postcode, p.lat, p.lon
         );
     }
-    println!("{} results in {elapsed:.1?}", places.len());
-    Ok(())
 }
 
-/// Types every query in `queries.txt` letter by letter and reports the time per keystroke.
+/// Types every query in `queries.txt` letter by letter and reports the time per keystroke,
+/// then lists every category.
 fn bench(region: &Region) -> Result<(), Box<dyn Error>> {
     const ROUNDS: usize = 5;
     if cfg!(debug_assertions) {
@@ -101,6 +131,7 @@ fn bench(region: &Region) -> Result<(), Box<dyn Error>> {
     for _ in 0..ROUNDS {
         for typed in &keystrokes {
             let started = Instant::now();
+            index.offers(typed)?;
             index.search(typed, region.center, RESULTS)?;
             times.push((started.elapsed(), typed));
         }
@@ -117,5 +148,24 @@ fn bench(region: &Region) -> Result<(), Box<dyn Error>> {
     let mut seen = std::collections::HashSet::new();
     slowest.retain(|q| seen.insert(*q));
     println!("slowest: {slowest:?}");
+
+    let mut times: Vec<(Duration, Category)> = Vec::new();
+    for _ in 0..ROUNDS {
+        for category in Category::ALL {
+            let offer = CategoryOffer {
+                category,
+                area: None,
+            };
+            let started = Instant::now();
+            index.nearby(&offer, region.center, RESULTS)?;
+            times.push((started.elapsed(), category));
+        }
+    }
+    times.sort_by_key(|(time, _)| *time);
+    let (slowest, category) = times[times.len() - 1];
+    println!(
+        "categories: median {:.2?}, max {slowest:.2?} ({category:?})",
+        times[times.len() / 2].0
+    );
     Ok(())
 }

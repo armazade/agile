@@ -7,7 +7,8 @@ use crate::{Place, normalize, normalize_house_number};
 // `place_fts` holds only the inverted index; its rowid is `place.id`. `area` is the
 // normalised district plus postcodes, so "hauptstr schoeneberg" works. `place.aliases` holds
 // normalised alternative names, each between bars: "|kadewe|", or "" if there are none.
-// Addresses are not in the full-text index: they are reached through their street.
+// Addresses are not in the full-text index: they are reached through their street. Neither are
+// places without a name, which only a category search finds.
 const SCHEMA: &str = "
     PRAGMA journal_mode = OFF;
     PRAGMA synchronous = OFF;
@@ -22,6 +23,9 @@ const SCHEMA: &str = "
         lat REAL NOT NULL,
         lon REAL NOT NULL
     );
+    -- Serves category searches without reading the places that are too far away.
+    CREATE INDEX place_kind ON place (kind, lat, lon);
+    CREATE TABLE district (name TEXT PRIMARY KEY) WITHOUT ROWID;
     CREATE TABLE address (
         street_id INTEGER NOT NULL REFERENCES place (id),
         norm TEXT NOT NULL,
@@ -84,6 +88,12 @@ impl IndexWriter {
                 place.lon
             ])?;
         let id = self.db.last_insert_rowid();
+        self.db
+            .prepare_cached("INSERT OR IGNORE INTO district VALUES (?)")?
+            .execute([&place.district])?;
+        if norm.is_empty() {
+            return Ok(id);
+        }
         let area = format!("{} {}", normalize(&place.district), postcodes.join(" "));
         self.db
             .prepare_cached("INSERT INTO place_fts (rowid, name, alias, area) VALUES (?, ?, ?, ?)")?

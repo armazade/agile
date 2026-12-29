@@ -25,4 +25,21 @@
     <string name="search_failed">Search failed: %1$s</string>
     <string name="route_here">Route here</string>
     <string name="close_place">Close place</string>
+    <string name="category_coffee">Cafés</string>
+    <string name="category_restaurant">Restaurants</string>
+    <string name="category_fast_food">Fast food</string>
+    <string name="category_bar">Bars</string>
+    <string name="category_supermarket">Supermarkets</string>
+    <string name="category_bakery">Bakeries</string>
+    <string name="category_pharmacy">Pharmacies</string>
+    <string name="category_doctor">Doctors</string>
+    <string name="category_cash">Cash</string>
+    <string name="category_toilet">Toilets</string>
+    <string name="category_drinking_water">Drinking water</string>
+    <string name="category_hotel">Hotels</string>
+    <string name="category_park">Parks</string>
+    <string name="category_culture">Culture</string>
+    <string name="category_bike">Bike shops</string>
+    <string name="category_nearby">%1$s nearby</string>
+    <string name="category_in">%1$s in %2$s</string>
 </resources>

@@ -16,6 +16,10 @@ use crate::tags::{Address, Class, Feature};
 /// once per platform, a school once per building.
 const SAME_PLACE_METRES: f64 = 300.0;
 
+/// The same for places without a name, where only the type says that they are the same: the
+/// doors of one public toilet, but not the cash machines of two banks in one street.
+const SAME_UNNAMED_METRES: f64 = 30.0;
+
 type Counts = BTreeMap<String, usize>;
 
 /// All parts of one street in one district.
@@ -85,8 +89,8 @@ pub fn build_index(region: &Region) -> Result<(), Box<dyn Error>> {
         }
         let Some((name, class)) = named else { continue };
         let norm = normalize(&name);
-        if norm.is_empty() {
-            continue;
+        if norm.is_empty() && !name.is_empty() {
+            continue; // only punctuation
         }
         let (kind, merges_anywhere) = match class {
             Class::Street | Class::Square => {
@@ -229,9 +233,13 @@ impl Street {
 /// Adds a place, or only its alternative names if the place is already known.
 fn add_poi(same: &mut Vec<Poi>, poi: Poi, merges_anywhere: bool) {
     let new = &poi.place;
+    let limit = match new.name.is_empty() {
+        true => SAME_UNNAMED_METRES,
+        false => SAME_PLACE_METRES,
+    };
     let known = same.iter_mut().find(|known| {
         let known = &known.place;
-        let near = metres((known.lat, known.lon), (new.lat, new.lon)) < SAME_PLACE_METRES;
+        let near = metres((known.lat, known.lon), (new.lat, new.lon)) < limit;
         near || (merges_anywhere && known.district == new.district)
     });
     match known {
@@ -344,6 +352,14 @@ mod tests {
         assert_eq!(stops.len(), 2);
         // The merged stop keeps the alternative names of both.
         assert_eq!(stops[0].aliases, ["a".into(), "b".into()].into());
+        // Without a name, only neighbours are the same.
+        let mut unnamed = Vec::new();
+        for lat in [52.5000, 52.5002, 52.5010] {
+            let mut toilet = stop(lat, "");
+            toilet.place.name.clear();
+            add_poi(&mut unnamed, toilet, false);
+        }
+        assert_eq!(unnamed.len(), 2);
         // Pieces of one river, far apart.
         add_poi(&mut stops, stop(52.6000, "d"), true);
         assert_eq!(stops.len(), 2);

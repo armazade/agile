@@ -57,9 +57,12 @@ fun Route.summary(): String {
     val time =
         if (minutes < 60) stringResource(R.string.minutes, minutes)
         else stringResource(R.string.hours_minutes, minutes / 60, minutes % 60)
+    return "$time · ${distanceText(meters)}"
+}
+
+/** For example "350 m" or "8.7 km". */
+@Composable
+fun distanceText(meters: Double): String {
     val tens = (meters / 10).roundToInt() * 10
-    val distance =
-        if (tens < 1000) stringResource(R.string.meters, tens)
-        else stringResource(R.string.kilometers, meters / 1000)
-    return "$time · $distance"
+    return if (tens < 1000) stringResource(R.string.meters, tens) else stringResource(R.string.kilometers, meters / 1000)
 }

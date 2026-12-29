@@ -5,6 +5,9 @@ import android.util.Log
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import maps.core.Category as CoreCategory
+import maps.core.CategoryOffer as CoreOffer
+import maps.core.Place as CorePlace
 import maps.core.SearchEngine
 import maps.core.SearchException
 
@@ -21,27 +24,37 @@ class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
         SearchEngine.open(index.path).also { Log.i(TAG, "index opened in ${since(start)} ms") }
     }
 
-    override suspend fun search(query: String, near: GeoPoint): SearchResult = withContext(dispatcher) {
+    // Never log what was typed or chosen.
+    override suspend fun search(query: String, near: GeoPoint) = run("${query.length} characters") { engine ->
+        val offers = engine.offers(query).map { CategoryOffer(Category.valueOf(it.category.name), it.area) }
+        SearchResult.Found(engine.search(query, near.lat, near.lon, MAX_RESULTS).map(::place), offers)
+    }
+
+    override suspend fun nearby(offer: CategoryOffer, near: GeoPoint) = run("category") { engine ->
+        val wanted = CoreOffer(CoreCategory.valueOf(offer.category.name), offer.area)
+        SearchResult.Found(engine.nearby(wanted, near.lat, near.lon, MAX_NEARBY).map(::place))
+    }
+
+    private suspend fun run(what: String, ask: (SearchEngine) -> SearchResult.Found): SearchResult = withContext(dispatcher) {
         if (!index.canRead()) return@withContext SearchResult.Failed("${index.name} is missing")
         try {
             val engine = engine
             val start = SystemClock.elapsedRealtimeNanos()
-            val places = engine.search(query, near.lat, near.lon, MAX_RESULTS).map {
-                Place(it.name, it.kind, it.district, it.postcode, GeoPoint(it.lat, it.lon))
-            }
-            // Never log what was typed.
-            Log.i(TAG, "${query.length} characters, ${places.size} results in ${since(start)} ms")
-            SearchResult.Found(places)
+            ask(engine).also { Log.i(TAG, "$what, ${it.places.size} results in ${since(start)} ms") }
         } catch (e: SearchException) {
             Log.e(TAG, "search failed", e)
             SearchResult.Failed(e.message.orEmpty())
         }
     }
 
+    private fun place(found: CorePlace) =
+        Place(found.name, found.kind, found.district, found.postcode, GeoPoint(found.lat, found.lon))
+
     private fun since(start: Long) = "%.1f".format(java.util.Locale.ROOT, (SystemClock.elapsedRealtimeNanos() - start) / 1e6)
 
     private companion object {
         const val TAG = "Search"
         const val MAX_RESULTS = 20u
+        const val MAX_NEARBY = 50u
     }
 }

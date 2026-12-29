@@ -1,9 +1,9 @@
 //! What Kotlin sees of this crate.
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::{Place, SearchIndex};
+use crate::{CategoryOffer, Place, SearchIndex};
 
 #[derive(Debug, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -51,9 +51,30 @@ impl SearchEngine {
         lon: f64,
         limit: u32,
     ) -> Result<Vec<Place>, SearchError> {
+        Ok(self.index().search(&query, (lat, lon), limit as usize)?)
+    }
+
+    /// See [`SearchIndex::offers`].
+    pub fn offers(&self, query: String) -> Result<Vec<CategoryOffer>, SearchError> {
+        Ok(self.index().offers(&query)?)
+    }
+
+    /// See [`SearchIndex::nearby`].
+    pub fn nearby(
+        &self,
+        offer: CategoryOffer,
+        lat: f64,
+        lon: f64,
+        limit: u32,
+    ) -> Result<Vec<Place>, SearchError> {
+        Ok(self.index().nearby(&offer, (lat, lon), limit as usize)?)
+    }
+}
+
+impl SearchEngine {
+    fn index(&self) -> MutexGuard<'_, SearchIndex> {
         // Searching only reads, so a panic in an earlier search left nothing half-written.
-        let index = self.index.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(index.search(&query, (lat, lon), limit as usize)?)
+        self.index.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 

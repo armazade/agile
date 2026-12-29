@@ -24,7 +24,7 @@ fun PlacePanel(place: Place, onRoute: () -> Unit, onClose: () -> Unit, modifier:
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
             Row {
                 Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 12.dp)) {
-                    Text(place.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
+                    Text(place.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                     PlaceDetails(place)
                 }
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.close_place)) }

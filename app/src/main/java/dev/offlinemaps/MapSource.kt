@@ -3,9 +3,22 @@ package dev.offlinemaps
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlinx.coroutines.flow.Flow
 
-data class GeoPoint(val lat: Double, val lon: Double)
+data class GeoPoint(val lat: Double, val lon: Double) {
+    /** In a straight line. Treats the earth as flat, good enough within a city. */
+    fun metersTo(other: GeoPoint): Double {
+        val north = (other.lat - lat) * METERS_PER_DEGREE
+        val east = (other.lon - lon) * METERS_PER_DEGREE * cos(Math.toRadians(lat))
+        return hypot(north, east)
+    }
+
+    private companion object {
+        const val METERS_PER_DEGREE = 111_200.0
+    }
+}
 
 /** Where the phone is. [accuracy] is the radius in metres the system is 68% sure of. */
 data class Position(val point: GeoPoint, val accuracy: Float)

@@ -6,6 +6,7 @@ pub type Tags<'a> = HashMap<&'a str, &'a str>;
 
 #[derive(Debug, PartialEq)]
 pub struct Feature {
+    /// The name is empty for the types in `USEFUL_WITHOUT_NAME`.
     pub named: Option<(String, Class)>,
     /// Other names in use today, such as "KaDeWe".
     pub aliases: Vec<String>,
@@ -83,6 +84,10 @@ const POIS: &[(&str, &[&str])] = &[
     ("building", &[]),
 ];
 
+/// People look for these by type, and most have no name.
+const USEFUL_WITHOUT_NAME: &[&str] =
+    &["toilets", "atm", "drinking_water", "bicycle_repair_station"];
+
 /// `old_name` is left out: it would lead to renamed streets with no explanation.
 const ALIASES: &[&str] = &["alt_name", "short_name", "loc_name", "official_name"];
 
@@ -104,7 +109,7 @@ const NOT_A_PLACE: &[&str] = &[
 
 impl Feature {
     pub fn from_tags(tags: &Tags) -> Option<Self> {
-        let named = name_and_class(tags);
+        let named = name_and_class(tags).or_else(|| useful_without_name(tags));
         let address = address(tags);
         if named.is_none() && address.is_none() {
             return None;
@@ -146,6 +151,12 @@ fn name_and_class(tags: &Tags) -> Option<(String, Class)> {
         Class::Poi(poi_kind(tags)?)
     };
     Some((name.to_string(), class))
+}
+
+fn useful_without_name(tags: &Tags) -> Option<(String, Class)> {
+    let kind = poi_kind(tags)?;
+    let is_public = !matches!(tags.get("access"), Some(&("private" | "no")));
+    (is_public && USEFUL_WITHOUT_NAME.contains(&&*kind)).then(|| (String::new(), Class::Poi(kind)))
 }
 
 fn poi_kind(tags: &Tags) -> Option<String> {
@@ -216,6 +227,21 @@ mod tests {
         assert_eq!(class(&[("highway", "construction")]), None);
         assert_eq!(class(&[("railway", "stop")]), None);
         assert_eq!(class(&[]), None);
+    }
+
+    #[test]
+    fn useful_places_need_no_name() {
+        let named = |tags: &[(&'static str, &'static str)]| {
+            Feature::from_tags(&tags.iter().copied().collect()).and_then(|f| f.named)
+        };
+        let toilet = Some((String::new(), Class::Poi("toilets".into())));
+        assert_eq!(named(&[("amenity", "toilets")]), toilet);
+        assert_eq!(named(&[("amenity", "toilets"), ("access", "yes")]), toilet);
+        assert_eq!(
+            named(&[("amenity", "toilets"), ("access", "private")]),
+            None
+        );
+        assert_eq!(named(&[("amenity", "restaurant")]), None);
     }
 
     #[test]

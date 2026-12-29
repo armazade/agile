@@ -178,7 +178,7 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
             val message = error ?: locationProblem.takeIf { ui.following && permitted && state.enabled && !ui.waiting }
             Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SearchBar(
-                    ui.place?.name,
+                    ui.place?.title,
                     onOpen = ui::openSearch,
                     onClear = ui::clear,
                     Modifier,
