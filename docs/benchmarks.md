@@ -113,4 +113,17 @@ runs. Each keystroke now also looks for categories. Data: berlin-261226.
 | Search max | 63 ms | 30 ms | |
 | Nearest 10 of a category, median / max of all 15 | 0.17 / 2.0 ms | 0.16 / 0.5 ms | |
 
-`search.db` grew from 41.2 to 45.6 MB. Not measured on the phone yet.
+`search.db` grew from 41.2 to 45.6 MB.
+
+## 2026-12-29, B1 categories, Fairphone 6 (Android 16, BP2A.250805.005)
+
+Same method as the M4 search run, but with airplane mode on. Each time now includes looking for
+categories. Categories: each of the 15 opened once, up to 50 places. Data: berlin-261226.
+
+| What | Time | Target |
+|---|---|---|
+| Search p50 / p95 / p99 / max, 537 keystrokes | 3.0 / 16.5 / 24.8 / 30.6 ms | p95 < 50 ms |
+| Opening a category, median / max | 2.4 / 4.0 ms | |
+
+Cold start, 6 starts each, airplane mode off, no location permission: build before B1 1380 to
+1427 ms (median 1405), B1 1398 to 1450 ms (median 1419). All within the 1.5 s target.
