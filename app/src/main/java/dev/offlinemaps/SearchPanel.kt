@@ -117,9 +117,11 @@ fun SearchPanel(search: PlaceSearch, near: GeoPoint, text: String, onPlace: (Pla
     }
 
     fun choose(offer: CategoryOffer, label: String) {
+        // Hides the keyboard, which would cover the list. This comes first: when the field loses
+        // focus it reports its old text once more, which would undo the choice.
+        focusManager.clearFocus()
         query = TextFieldValue(label, TextRange(label.length))
         chosen = offer
-        focusManager.clearFocus() // hides the keyboard, which would cover the list
     }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
