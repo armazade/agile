@@ -96,7 +96,7 @@ private fun ComponentActivity.RideList(gps: GpsPositions, onOpen: (File) -> Unit
     val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { start() }
 
     Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-        Text("Ride test", style = MaterialTheme.typography.headlineMedium)
+        Text("Bike rides", style = MaterialTheme.typography.headlineMedium)
         val now = recording
         if (now == null) {
             Button(

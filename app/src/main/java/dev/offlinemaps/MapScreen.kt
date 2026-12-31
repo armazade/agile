@@ -8,9 +8,11 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +63,15 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 
 @Composable
-fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPositions, region: Region) {
+fun MapScreen(
+    map: MapSource,
+    router: Router,
+    search: PlaceSearch,
+    gps: GpsPositions,
+    region: Region,
+    recording: Boolean,
+    onRide: () -> Unit,
+) {
     val activity = LocalActivity.current!!
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -189,16 +200,28 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
 
             Column(Modifier.align(Alignment.BottomCenter)) {
                 val active = ui.following && position != null && !outside
-                FloatingActionButton(
-                    onClick = {
-                        followOnceAllowed = true
-                        if (permitted) follow() else askPermission.launch(GpsPositions.PERMISSIONS)
-                    },
-                    modifier = Modifier.align(Alignment.End).padding(16.dp),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.show_my_location))
+                    ExtendedFloatingActionButton(
+                        onClick = onRide,
+                        containerColor = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surface,
+                        contentColor = if (recording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Text(stringResource(if (recording) R.string.recording_ride else R.string.record_ride))
+                    }
+                    FloatingActionButton(
+                        onClick = {
+                            followOnceAllowed = true
+                            if (permitted) follow() else askPermission.launch(GpsPositions.PERMISSIONS)
+                        },
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.show_my_location))
+                    }
                 }
                 SnackbarHost(snackbar)
                 Text(

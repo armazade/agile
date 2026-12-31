@@ -27,15 +27,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- E0 spike, with its own icon so the map screen stays as it is. Goes away with E1. -->
-        <activity android:name=".RideActivity" android:exported="true" android:label="Ride test"
-            android:taskAffinity="dev.offlinemaps.ride" android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+        <!-- E0 spike, opened from the map. Goes away with E1. -->
+        <activity android:name=".RideActivity" android:exported="false" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
         <service android:name=".RideRecorder" android:exported="false" android:foregroundServiceType="location" />
     </application>
 </manifest>
