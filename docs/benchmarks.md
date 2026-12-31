@@ -127,3 +127,22 @@ categories. Categories: each of the 15 opened once, up to 50 places. Data: berli
 
 Cold start, 6 starts each, airplane mode off, no location permission: build before B1 1380 to
 1427 ms (median 1405), B1 1398 to 1450 ms (median 1419). All within the 1.5 s target.
+
+## 2026-12-31, E0 ride matching with a synthetic ride, Fairphone 6 (Android 16)
+
+Debug build, USB connected, airplane mode off. **Not the E0 check**, which needs a real ride. A
+16.1 km bicycle route through Berlin, one reading per second at 4.5 m/s with 5 m of slowly
+drifting noise and one 100 s hole. Data: berlin-261226.
+
+| What | Result |
+|---|---|
+| Matching 2,178 points (after leaving out steps below 5 m), one run | 672 ms |
+| Loading the engine, once per process | 383 ms |
+| Recording for about 45 s indoors with the screen off | one reading per second, no pause |
+
+Accuracy, laptop, same Valhalla version, 12 noise seeds: missing plus wrong streets 6.7% on average
+(worst 10.4%) with 5 m noise, 11.0% (worst 18.2%) with 8 m. Stricter than the E0 check, because a
+bike path beside the road counts as wrong here.
+
+Cold start, 7 starts, airplane mode off, with location permission: 1460 to 1553 ms (median 1492).
+For comparison, the M3 and M4 builds had medians of 1469 to 1490. 2 of 7 starts miss the 1.5 s target.
