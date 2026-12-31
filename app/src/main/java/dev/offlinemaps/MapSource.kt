@@ -23,6 +23,9 @@ data class GeoPoint(val lat: Double, val lon: Double) {
 /** Where the phone is. [accuracy] is the radius in metres the system is 68% sure of. */
 data class Position(val point: GeoPoint, val accuracy: Float)
 
+/** A line to draw, in pieces that need not touch. [color] is an Android colour, [width] is in dp. */
+data class MapLine(val parts: List<List<GeoPoint>>, val color: Int, val width: Float)
+
 /** The map engine. Screens use only this, so the engine can be replaced. */
 interface MapSource {
     /** Credit that the map data and style licences require on screen. */
@@ -32,6 +35,7 @@ interface MapSource {
      * Draws the map with a dot at [position]. While [following], the camera stays on the dot;
      * [onFollowingLost] is called when the user moves the map away.
      * [route] is drawn as a line, and the camera moves to show all of it whenever it changes.
+     * [lines] are drawn in order, the last on top. The camera moves to show the first when it changes.
      * [pin] is marked. The camera moves to each point in [moves], which ends the following.
      * [onCenter] gets the map centre at the start and whenever the map comes to rest. [padding] is the part of the edges covered by bars and panels.
      */
@@ -41,6 +45,7 @@ interface MapSource {
         following: Boolean,
         pin: GeoPoint?,
         route: Route?,
+        lines: List<MapLine>,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,

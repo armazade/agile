@@ -157,6 +157,7 @@ fun MapScreen(map: MapSource, router: Router, search: PlaceSearch, gps: GpsPosit
             following = ui.following && !outside,
             pin = ui.pin,
             route = ui.route,
+            lines = emptyList(),
             moves = remember { moves.receiveAsFlow() },
             onCenter = { center = it },
             onFollowingLost = ui::stopFollowing,

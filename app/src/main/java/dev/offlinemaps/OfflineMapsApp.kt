@@ -7,6 +7,8 @@ import java.io.File
 class OfflineMapsApp : Application() {
     val region = Region.current
     val mapsDir: File by lazy { checkNotNull(getExternalFilesDir(null)) { "device storage is not available" } }
-    val router: Router by lazy { ValhallaRouter(this, region, mapsDir) }
+    private val valhalla by lazy { ValhallaRouter(this, region, mapsDir) }
+    val router: Router get() = valhalla
+    val matcher: TrackMatcher get() = valhalla
     val search: PlaceSearch by lazy { RustPlaceSearch(region, mapsDir) }
 }

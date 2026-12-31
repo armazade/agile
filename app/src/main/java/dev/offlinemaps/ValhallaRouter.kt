@@ -12,8 +12,8 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Routes on `<region>.tar` in [dataDir]. Keep one per process: loading the engine is slow and it is never closed. */
-class ValhallaRouter(private val context: Context, region: Region, dataDir: File) : Router {
+/** Routes, and matches rides to streets, on `<region>.tar` in [dataDir]. Keep one per process: loading the engine is slow and it is never closed. */
+class ValhallaRouter(private val context: Context, region: Region, dataDir: File) : Router, TrackMatcher {
     private val tiles = region.routing(dataDir)
 
     // Loaded by the first route. If that fails, the next route tries again.
@@ -45,6 +45,72 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
         } catch (e: JSONException) {
             Log.e(TAG, "unexpected response", e)
             RouteResult.Failed("unexpected response")
+        }
+    }
+
+    override suspend fun match(track: Track): MatchResult = withContext(Dispatchers.IO) {
+        if (!tiles.canRead()) return@withContext MatchResult.Failed("${tiles.name} is missing")
+        val pieces = mutableListOf<MatchedPiece>()
+        var missing = 0.0
+        var millis = 0L
+        var problem: String? = null
+        try {
+            val engine = engine
+            for (part in track.parts.flatMap { it.chunked(MAX_TRACE_POINTS) }.filter { it.size > 1 }) {
+                val start = SystemClock.elapsedRealtimeNanos()
+                try {
+                    val response = JSONObject(engine.traceAttributesRaw(matchRequest(part)))
+                    pieces += parsePieces(response)
+                    missing += missingMeters(part, response)
+                } catch (e: ValhallaException) {
+                    Log.w(TAG, "no match for ${part.size} points: ${e.message}")
+                    problem = e.message.orEmpty()
+                    missing += part.meters()
+                }
+                millis += (SystemClock.elapsedRealtimeNanos() - start) / 1_000_000
+            }
+        } catch (e: ValhallaException) {
+            return@withContext MatchResult.Failed(e.message.orEmpty())
+        } catch (e: JSONException) {
+            Log.e(TAG, "unexpected response", e)
+            return@withContext MatchResult.Failed("unexpected response")
+        }
+        if (pieces.isEmpty()) return@withContext MatchResult.Failed(problem ?: "the ride is too short")
+        Log.i(TAG, "matched ${track.parts.sumOf { it.size }} points in $millis ms")
+        MatchResult.Matched(pieces, missing, millis)
+    }
+
+    private fun matchRequest(part: List<GeoPoint>) = JSONObject()
+        .put("shape", JSONArray(part.map { JSONObject().put("lat", it.lat).put("lon", it.lon) }))
+        .put("costing", "bicycle")
+        .put("shape_match", "map_snap")
+        .put("units", "kilometers")
+        .put("filters", JSONObject().put("action", "include").put("attributes", JSONArray(TRACE_ATTRIBUTES)))
+        .toString()
+
+    // A break in the match is a jump between two edges, so each edge gets its own line.
+    private fun parsePieces(response: JSONObject): List<MatchedPiece> {
+        val shape = decodePolyline(response.getString("shape"))
+        val edges = response.getJSONArray("edges")
+        return (0 until edges.length()).map { i ->
+            val edge = edges.getJSONObject(i)
+            MatchedPiece(
+                wayId = edge.getLong("way_id"),
+                name = edge.optJSONArray("names")?.optString(0),
+                use = edge.getString("use"),
+                meters = edge.getDouble("length") * 1000,
+                points = shape.subList(edge.getInt("begin_shape_index"), edge.getInt("end_shape_index") + 1),
+            )
+        }
+    }
+
+    /** The response has one matched point for each point of [part]. */
+    private fun missingMeters(part: List<GeoPoint>, response: JSONObject): Double {
+        val matched = response.getJSONArray("matched_points")
+        return (1 until part.size).sumOf { i ->
+            val point = matched.getJSONObject(i)
+            val found = point.getString("type") != "unmatched" && point.getDouble("distance_from_trace_point") <= MAX_METERS_TO_STREET
+            if (found) 0.0 else part[i - 1].metersTo(part[i])
         }
     }
 
@@ -83,6 +149,17 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
 
         /** Valhalla's default is 35 km, which would silently route to the edge of the region. */
         const val MAX_METERS_TO_ROAD = 1000
+
+        /** Valhalla's own limit is 16,000 points and 200 km per request. */
+        const val MAX_TRACE_POINTS = 10_000
+
+        /** A reading further than this from its street counts as not matched. */
+        const val MAX_METERS_TO_STREET = 25.0
+
+        val TRACE_ATTRIBUTES = listOf(
+            "shape", "edge.way_id", "edge.names", "edge.use", "edge.length", "edge.begin_shape_index",
+            "edge.end_shape_index", "matched.type", "matched.distance_from_trace_point",
+        )
 
         /** Too far apart, not connected, no road nearby, no path. See Valhalla's `exceptions.cc`. */
         val NO_ROUTE_CODES = setOf(154, 170, 171, 442)

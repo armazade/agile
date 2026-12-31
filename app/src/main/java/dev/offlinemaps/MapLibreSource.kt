@@ -44,6 +44,7 @@ import org.maplibre.android.maps.MapLibreMap.OnCameraMoveStartedListener.REASON_
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM
 import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
@@ -62,6 +63,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Geometry
 import org.maplibre.geojson.LineString
+import org.maplibre.geojson.MultiLineString
 import org.maplibre.geojson.Point
 
 /** Draws `<region>.pmtiles` with the style in `style/`, both from [dataDir]. */
@@ -82,6 +84,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         following: Boolean,
         pin: GeoPoint?,
         route: Route?,
+        lines: List<MapLine>,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
@@ -153,6 +156,15 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             }
         }
 
+        fun fitPadding() = with(density) {
+            intArrayOf(
+                padding.calculateLeftPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                padding.calculateTopPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+                padding.calculateRightPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                padding.calculateBottomPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+            )
+        }
+
         LaunchedEffect(ready, position) { ready?.showDot(position) }
         LaunchedEffect(ready, position != null, following) { ready?.follow(following && position != null) }
         LaunchedEffect(ready, pin) { ready?.show(PIN, pin?.let { Point.fromLngLat(it.lon, it.lat) }) }
@@ -161,16 +173,14 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             moves.collect { map.moveTo(it) }
         }
         LaunchedEffect(ready, route) {
-            val line = route?.let { r -> LineString.fromLngLats(r.points.map { Point.fromLngLat(it.lon, it.lat) }) }
+            val line = route?.points?.toLineString()
             ready?.show(ROUTE, line)
-            if (line != null) ready?.fit(line, with(density) {
-                intArrayOf(
-                    padding.calculateLeftPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
-                    padding.calculateTopPadding().roundToPx() + FIT_MARGIN.roundToPx(),
-                    padding.calculateRightPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
-                    padding.calculateBottomPadding().roundToPx() + FIT_MARGIN.roundToPx(),
-                )
-            })
+            if (line != null) ready?.fit(line, fitPadding())
+        }
+        LaunchedEffect(ready, lines) { ready?.showLines(lines) }
+        LaunchedEffect(ready, lines.firstOrNull()?.parts) {
+            val all = lines.firstOrNull()?.parts?.flatten().orEmpty()
+            if (all.size > 1) ready?.fit(all.toLineString(), fitPadding())
         }
     }
 
@@ -201,6 +211,29 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val features = listOfNotNull(shape?.let { Feature.fromGeometry(it) })
         style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
     }
+
+    /** The source and layer are made on first use, so a map without lines does not pay for them. */
+    private fun MapLibreMap.showLines(lines: List<MapLine>) {
+        val style = style ?: return
+        var source = style.getSourceAs<GeoJsonSource>(LINES)
+        if (source == null) {
+            if (lines.isEmpty()) return
+            source = GeoJsonSource(LINES).also(style::addSource)
+            val layer = LineLayer(LINES, LINES).withProperties(
+                lineColor(Expression.toColor(Expression.get("color"))), lineWidth(Expression.get("width")),
+                lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+            )
+            style.addLayerBelow(layer, style.layers.first { it is SymbolLayer }.id)
+        }
+        source.setGeoJson(FeatureCollection.fromFeatures(lines.map { line ->
+            Feature.fromGeometry(MultiLineString.fromLineStrings(line.parts.map { it.toLineString() })).apply {
+                addStringProperty("color", "#%06x".format(line.color and 0xffffff))
+                addNumberProperty("width", line.width)
+            }
+        }))
+    }
+
+    private fun List<GeoPoint>.toLineString() = LineString.fromLngLats(map { Point.fromLngLat(it.lon, it.lat) })
 
     private fun MapLibreMap.moveTo(point: GeoPoint) {
         follow(false) // or the next position would pull the camera back
@@ -277,6 +310,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val FIT_MARGIN = 48.dp // room for the pin
         const val ROUTE = "route" // ids of our own sources, layers and images
         const val PIN = "pin"
+        const val LINES = "lines"
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
         val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background
