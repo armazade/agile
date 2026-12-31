@@ -1,0 +1,267 @@
+package dev.offlinemaps
+
+import android.Manifest.permission.POST_NOTIFICATIONS
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
+import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
+import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import java.io.IOException
+import java.text.DateFormat
+import java.time.LocalDate
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private class Rides(val finished: List<Ride>, val interrupted: Ride?)
+
+/** Why recording cannot start, with the settings screen that helps. */
+private enum class Obstacle(@param:StringRes val text: Int, val settings: String) {
+    PERMISSION(R.string.precise_location_needed, Settings.ACTION_APPLICATION_DETAILS_SETTINGS),
+    LOCATION_OFF(R.string.location_off, Settings.ACTION_LOCATION_SOURCE_SETTINGS),
+}
+
+/** Covers the map: starts and stops recording, and lists the rides. */
+@Composable
+fun RidesPanel(rides: RideStore, gps: GpsPositions, onClose: () -> Unit) {
+    val activity = LocalActivity.current!!
+    val scope = rememberCoroutineScope()
+    val recording by RideRecorder.recording.collectAsState()
+    var changes by remember { mutableIntStateOf(0) }
+    val idle = recording == null
+    val saved by produceState<Rides?>(null, idle, changes) {
+        value = withContext(Dispatchers.IO) { Rides(rides.finished(), if (idle) rides.unfinished() else null) }
+    }
+    var obstacle by remember { mutableStateOf<Obstacle?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Ride?>(null) }
+
+    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) {
+        obstacle = when {
+            !gps.precise() -> Obstacle.PERMISSION
+            !gps.enabled() -> Obstacle.LOCATION_OFF
+            else -> null
+        }
+        if (obstacle == null) RideRecorder.start(activity)
+    }
+    fun start() {
+        message = null
+        ask.launch(GpsPositions.PERMISSIONS + if (Build.VERSION.SDK_INT >= 33) arrayOf(POST_NOTIFICATIONS) else emptyArray())
+    }
+
+    // Closing this screen does not stop [work], it only hides the result.
+    fun inBackground(work: () -> String) {
+        message = null
+        busy = true
+        scope.launch {
+            message = withContext(Dispatchers.IO) { work() }
+            busy = false
+            changes++
+        }
+    }
+    fun count(plural: Int, n: Int) = activity.resources.getQuantityString(plural, n, n)
+
+    val export = rememberLauncherForActivityResult(CreateDocument("application/gpx+xml")) { uri ->
+        if (uri != null) inBackground {
+            try {
+                val out = activity.contentResolver.openOutputStream(uri, "wt") ?: throw IOException()
+                count(R.plurals.rides_exported, rides.exportGpx(out))
+            } catch (e: IOException) {
+                activity.getString(R.string.export_failed, e.message.orEmpty())
+            }
+        }
+    }
+    val import = rememberLauncherForActivityResult(OpenDocument()) { uri ->
+        if (uri != null) inBackground {
+            try {
+                val input = activity.contentResolver.openInputStream(uri) ?: throw IOException()
+                val result = input.use(rides::importGpx)
+                listOfNotNull(
+                    result.error?.let { activity.getString(R.string.import_failed, it) },
+                    count(R.plurals.rides_imported, result.added),
+                    if (result.known > 0) count(R.plurals.rides_known, result.known) else null,
+                    if (result.untimed > 0) count(R.plurals.tracks_untimed, result.untimed) else null,
+                ).joinToString("\n")
+            } catch (e: IOException) {
+                activity.getString(R.string.import_failed, e.message.orEmpty())
+            }
+        }
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(Modifier.padding(WindowInsets.safeDrawing.asPaddingValues())) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClose) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.close_rides)) }
+                Text(stringResource(R.string.bike_rides), style = MaterialTheme.typography.titleLarge)
+            }
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val now = recording
+                val interrupted = saved?.interrupted
+                if (now != null) {
+                    RecordingStatus(now, gps)
+                    Button({ RideRecorder.stop(activity) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stop_recording)) }
+                } else if (interrupted != null) {
+                    Text(stringResource(R.string.ride_was_interrupted, dateText(interrupted)))
+                    Button(::start, Modifier.fillMaxWidth()) { Text(stringResource(R.string.continue_ride)) }
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { rides.finish() }
+                                changes++
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(stringResource(R.string.finish_ride)) }
+                } else if (saved != null) {
+                    Button(::start, Modifier.fillMaxWidth()) { Text(stringResource(R.string.start_recording)) }
+                }
+                if (now == null) obstacle?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(it.text), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                        TextButton({
+                            val app = if (it == Obstacle.PERMISSION) Uri.fromParts("package", activity.packageName, null) else null
+                            activity.startActivity(Intent(it.settings, app))
+                        }) { Text(stringResource(R.string.settings)) }
+                    }
+                }
+                if (remember(idle) { activity.getSystemService(PowerManager::class.java).isPowerSaveMode }) {
+                    Text(stringResource(R.string.battery_saver_warning), color = MaterialTheme.colorScheme.error)
+                }
+            }
+            HorizontalDivider()
+            LazyColumn(Modifier.weight(1f)) {
+                val list = saved?.finished ?: return@LazyColumn
+                if (list.isEmpty()) item {
+                    Text(stringResource(R.string.no_rides), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                items(list, key = Ride::startMs) { ride ->
+                    RideRow(rides, ride, onOpen = { RideCheckActivity.show(activity, ride) }, onDelete = { deleting = ride })
+                }
+            }
+            HorizontalDivider()
+            message?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
+            Row(Modifier.padding(horizontal = 4.dp)) {
+                TextButton({ import.launch(arrayOf("*/*")) }, enabled = !busy) { Text(stringResource(R.string.import_rides)) }
+                TextButton(
+                    onClick = { export.launch("rides-${LocalDate.now()}.gpx") },
+                    enabled = !busy && !saved?.finished.isNullOrEmpty(),
+                ) { Text(stringResource(R.string.export_rides)) }
+            }
+        }
+    }
+
+    deleting?.let { ride ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.delete_ride_question)) },
+            text = { Text(stringResource(R.string.delete_ride_warning, dateText(ride))) },
+            confirmButton = {
+                TextButton({
+                    deleting = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { rides.delete(ride) }
+                        changes++
+                    }
+                }) { Text(stringResource(R.string.delete)) }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+/** How long the ride has been going, and whether GPS works. */
+@Composable
+private fun RecordingStatus(recording: Recording, gps: GpsPositions) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val last = recording.last
+    Column {
+        Text(
+            stringResource(R.string.recording_for, durationText((now - recording.startMs) / 1000.0)),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            when {
+                !remember(now) { gps.enabled() } -> stringResource(R.string.location_off)
+                last == null -> stringResource(R.string.waiting_for_gps)
+                else -> stringResource(R.string.last_reading, ((now - last.timeMs) / 1000).coerceAtLeast(0), last.accuracy.toInt())
+            },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun RideRow(rides: RideStore, ride: Ride, onOpen: () -> Unit, onDelete: () -> Unit) {
+    val summary by produceState<RideSummary?>(null, ride) { value = withContext(Dispatchers.IO) { rides.summary(ride) } }
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(dateText(ride), style = MaterialTheme.typography.bodyLarge)
+            Text(
+                summary?.let { "${distanceText(it.meters)} · ${durationText(it.seconds)}" }.orEmpty(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        IconButton(onDelete) { Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_ride)) }
+    }
+}
+
+private fun dateText(ride: Ride): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ride.startMs))

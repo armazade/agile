@@ -11,4 +11,5 @@
 - After a break it returns both sides in one list and does not flag the break, so every
   edge is drawn as its own line.
 - A button on the map opens the rides. Rejected: a second app icon, which the owner could not
-  find in the launcher. `RideActivity` itself is throwaway and goes away with E1.
+  find in the launcher. The E0 screen itself is throwaway, see
+  `0013-ride-recording.md`.

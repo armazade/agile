@@ -3,6 +3,49 @@
     <string name="show_my_location">Show my location</string>
     <string name="record_ride">Record a ride</string>
     <string name="recording_ride">Recording…</string>
+    <string name="ride_interrupted">Ride interrupted</string>
+    <string name="tap_to_continue">Tap to continue recording</string>
+    <string name="ride_channel">Ride recording</string>
+    <string name="recording_your_ride">Recording your ride</string>
+    <string name="ride_private">Stays on this phone</string>
+    <string name="ride_not_saved">Cannot save. Is the storage full?</string>
+    <string name="bike_rides">Bike rides</string>
+    <string name="close_rides">Close rides</string>
+    <string name="start_recording">Start recording</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="ride_was_interrupted">Recording of the ride from %1$s was interrupted.</string>
+    <string name="continue_ride">Continue ride</string>
+    <string name="finish_ride">Finish ride</string>
+    <string name="precise_location_needed">Precise location is needed to record a ride</string>
+    <string name="battery_saver_warning">Battery saver is on. It may stop GPS while the screen is off.</string>
+    <string name="recording_for">Recording for %1$s</string>
+    <string name="last_reading">Last GPS reading %1$d s ago, accurate to %2$d m</string>
+    <string name="no_rides">No rides yet</string>
+    <string name="delete">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="delete_ride">Delete ride</string>
+    <string name="delete_ride_question">Delete this ride?</string>
+    <string name="delete_ride_warning">The ride from %1$s will be gone for good, unless you exported it.</string>
+    <string name="import_rides">Import GPX</string>
+    <string name="export_rides">Export all as GPX</string>
+    <string name="export_failed">Export failed, the file is incomplete. %1$s</string>
+    <string name="import_failed">The file could not be read completely. %1$s</string>
+    <plurals name="rides_exported">
+        <item quantity="one">%1$d ride exported</item>
+        <item quantity="other">%1$d rides exported</item>
+    </plurals>
+    <plurals name="rides_imported">
+        <item quantity="one">%1$d ride imported</item>
+        <item quantity="other">%1$d rides imported</item>
+    </plurals>
+    <plurals name="rides_known">
+        <item quantity="one">%1$d ride was already here</item>
+        <item quantity="other">%1$d rides were already here</item>
+    </plurals>
+    <plurals name="tracks_untimed">
+        <item quantity="one">%1$d track without times was left out</item>
+        <item quantity="other">%1$d tracks without times were left out</item>
+    </plurals>
     <string name="waiting_for_gps">Waiting for GPS…</string>
     <string name="outside_region">You are outside the %1$s map</string>
     <string name="location_off">Location is turned off</string>

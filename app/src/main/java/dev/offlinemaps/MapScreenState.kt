@@ -7,13 +7,17 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 
 /**
- * What the map screen shows: the search, the picked place, the destination with its route, and
+ * What the map screen shows: the search, the rides, the picked place, the destination with its route, and
  * whether the camera follows the phone. Every change goes through a method here, so the rules
  * between them are in one place. Nothing in here needs a phone, so it is tested on the laptop.
  */
 @Stable
 class MapScreenState {
     var searching by mutableStateOf(false)
+        private set
+
+    /** Whether the list of rides is open. */
+    var showingRides by mutableStateOf(false)
         private set
 
     /** The search result being shown. Stays while a route to it is shown. */
@@ -42,7 +46,7 @@ class MapScreenState {
 
     /** A destination is set and its route is not there yet. */
     val waiting get() = destination != null && result == null
-    val canGoBack get() = searching || destination != null || place != null
+    val canGoBack get() = searching || showingRides || destination != null || place != null
 
     fun openSearch() {
         searching = true
@@ -50,6 +54,15 @@ class MapScreenState {
 
     fun closeSearch() {
         searching = false
+    }
+
+    fun openRides() {
+        searching = false
+        showingRides = true
+    }
+
+    fun closeRides() {
+        showingRides = false
     }
 
     /** Shows a search result in place of whatever was shown. The caller moves the map there. */
@@ -88,10 +101,11 @@ class MapScreenState {
         routeTo(null)
     }
 
-    /** One step back: out of the search, then off the route, then off the place. */
+    /** One step back: out of the search or the rides, then off the route, then off the place. */
     fun back() {
         when {
             searching -> searching = false
+            showingRides -> showingRides = false
             destination != null -> routeTo(null)
             else -> place = null
         }
@@ -135,6 +149,7 @@ class MapScreenState {
                     s.mode,
                     s.place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon) },
                     s.destination?.run { doubleArrayOf(lat, lon) },
+                    s.showingRides,
                 )
             },
             restore = { saved ->
@@ -146,6 +161,7 @@ class MapScreenState {
                         Place(it[0] as String, it[1] as String, it[2] as String, it[3] as String, GeoPoint(it[4] as Double, it[5] as Double))
                     }
                     destination = (saved[4] as DoubleArray?)?.let { GeoPoint(it[0], it[1]) }
+                    showingRides = saved[5] as Boolean
                 }
             },
         )

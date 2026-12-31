@@ -10,5 +10,8 @@ class OfflineMapsApp : Application() {
     private val valhalla by lazy { ValhallaRouter(this, region, mapsDir) }
     val router: Router get() = valhalla
     val matcher: TrackMatcher get() = valhalla
+
+    /** Private to the app, unlike the map data: a ride shows where someone lives. */
+    val rides by lazy { RideStore(File(filesDir, "rides")) }
     val search: PlaceSearch by lazy { RustPlaceSearch(region, mapsDir) }
 }

@@ -34,9 +34,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,13 +56,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.Channel.Factory.CONFLATED
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MapScreen(
@@ -69,8 +74,8 @@ fun MapScreen(
     search: PlaceSearch,
     gps: GpsPositions,
     region: Region,
-    recording: Boolean,
-    onRide: () -> Unit,
+    rides: RideStore,
+    openRides: Flow<Unit>,
 ) {
     val activity = LocalActivity.current!!
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -91,6 +96,14 @@ fun MapScreen(
             permitted = gps.permitted() // may have changed in Android's settings
             if (permitted) gps.updates().collect { state = it }
         }
+    }
+
+    LaunchedEffect(openRides) { openRides.collect { ui.openRides() } }
+
+    val recording = RideRecorder.recording.collectAsState().value != null
+    // A ride cut short by a killed app or an empty battery waits for the user to go on or finish it.
+    val interrupted by produceState(false, recording, ui.showingRides) {
+        value = !recording && withContext(Dispatchers.IO) { rides.unfinished() != null }
     }
 
     var offer by remember { mutableStateOf<Job?>(null) }
@@ -206,11 +219,16 @@ fun MapScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ExtendedFloatingActionButton(
-                        onClick = onRide,
-                        containerColor = if (recording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surface,
-                        contentColor = if (recording) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
+                        onClick = ui::openRides,
+                        containerColor = if (recording || interrupted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.surface,
+                        contentColor = if (recording || interrupted) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onSurfaceVariant,
                     ) {
-                        Text(stringResource(if (recording) R.string.recording_ride else R.string.record_ride))
+                        val label = when {
+                            recording -> R.string.recording_ride
+                            interrupted -> R.string.ride_interrupted
+                            else -> R.string.record_ride
+                        }
+                        Text(stringResource(label))
                     }
                     FloatingActionButton(
                         onClick = {
@@ -256,6 +274,7 @@ fun MapScreen(
             }
             SearchPanel(search, center, ui.place?.name.orEmpty(), onPlace = show, onClose = ui::closeSearch)
         }
+        if (ui.showingRides) RidesPanel(rides, gps, onClose = ui::closeRides)
     }
 }
 

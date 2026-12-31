@@ -1,0 +1,115 @@
+package dev.offlinemaps
+
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.io.Writer
+import java.util.concurrent.ConcurrentHashMap
+import org.xml.sax.SAXException
+
+/** A recorded ride. [startMs] is when it was started and also identifies it. */
+data class Ride(val startMs: Long, val file: File)
+
+data class RideSummary(val meters: Double, val seconds: Double)
+
+/** [known] rides were already here and [untimed] tracks had no times. After an [error], what was added before it is kept. */
+data class ImportResult(val added: Int, val known: Int, val untimed: Int, val error: String?)
+
+/**
+ * The rides in [dir], one file each with a line per GPS reading. While a ride is being recorded
+ * its file has another ending, so a ride cut short by a killed app or an empty battery can be
+ * found again. Everything here reads or writes files, so keep it off the main thread.
+ */
+class RideStore(private val dir: File) {
+    private val summaries = ConcurrentHashMap<Long, RideSummary>()
+
+    /** The newest first. */
+    fun finished(): List<Ride> = rides(FINISHED).filter { it.file.length() > 0 }.sortedByDescending { it.startMs }
+
+    /** The ride being recorded, or one that was cut short. */
+    fun unfinished(): Ride? = rides(UNFINISHED).maxByOrNull { it.startMs }
+
+    /** The unfinished ride if there is one, or else a new one. */
+    fun begin(nowMs: Long): Ride = unfinished() ?: Ride(nowMs, file(nowMs, UNFINISHED))
+
+    /** Adds to what [ride] already has. */
+    fun writer(ride: Ride): Writer {
+        dir.mkdirs()
+        val cutOff = ride.file.length() > 0
+        // The last line may be incomplete. An empty line is skipped when reading.
+        return FileOutputStream(ride.file, true).writer().apply { if (cutOff) write("\n") }
+    }
+
+    /** Ends the unfinished ride. One without any reading is dropped. */
+    fun finish() {
+        for (ride in rides(UNFINISHED)) {
+            if (ride.file.length() == 0L) ride.file.delete() else ride.file.renameTo(file(ride.startMs, FINISHED))
+        }
+    }
+
+    fun read(ride: Ride): List<Fix> = ride.file.useLines { it.mapNotNull(Fix::parse).toList() }
+
+    /** Slow for a long ride, so it is remembered. Only for finished rides. */
+    fun summary(ride: Ride): RideSummary = summaries.getOrPut(ride.startMs) {
+        val fixes = read(ride)
+        RideSummary(trackOf(fixes).meters, if (fixes.isEmpty()) 0.0 else (fixes.last().timeMs - fixes.first().timeMs) / 1000.0)
+    }
+
+    /** Where the E0 check writes its result. */
+    fun report(ride: Ride) = file(ride.startMs, "txt")
+
+    fun delete(ride: Ride) {
+        ride.file.delete()
+        report(ride).delete()
+        summaries.remove(ride.startMs)
+    }
+
+    /** Writes all finished rides as one GPX file and returns how many there were. */
+    fun exportGpx(out: OutputStream): Int {
+        val rides = finished()
+        out.bufferedWriter().use { writer -> writeGpx(writer, rides.asSequence().map { it.startMs to read(it) }) }
+        return rides.size
+    }
+
+    /** Adds every track in a GPX file, from this app or another one. Rides that are already here stay as they are. */
+    fun importGpx(input: InputStream): ImportResult {
+        var added = 0
+        var known = 0
+        var untimed = 0
+        fun result(error: String?) = ImportResult(added, known, untimed, error)
+        try {
+            readGpx(input) { startMs, fixes ->
+                if (startMs == null) untimed++ else if (add(startMs, fixes)) added++ else known++
+            }
+        } catch (e: SAXException) {
+            return result(e.message.orEmpty())
+        } catch (e: IOException) {
+            return result(e.message.orEmpty())
+        }
+        return result(null)
+    }
+
+    /** False if the ride is already here. */
+    private fun add(startMs: Long, fixes: List<Fix>): Boolean {
+        val target = file(startMs, FINISHED)
+        if (target.length() > 0 || file(startMs, UNFINISHED).exists()) return false
+        dir.mkdirs()
+        // Renamed once complete, so a full disk or a killed app never leaves half a ride.
+        val incomplete = file(startMs, "tmp")
+        incomplete.bufferedWriter().use { out -> fixes.forEach { out.write(it.toLine() + "\n") } }
+        if (!incomplete.renameTo(target)) throw IOException("could not save the ride")
+        return true
+    }
+
+    private fun file(startMs: Long, ending: String) = File(dir, "$startMs.$ending")
+
+    private fun rides(ending: String) = dir.listFiles().orEmpty().filter { it.extension == ending }
+        .mapNotNull { file -> file.nameWithoutExtension.toLongOrNull()?.let { Ride(it, file) } }
+
+    private companion object {
+        const val FINISHED = "csv"
+        const val UNFINISHED = "rec"
+    }
+}

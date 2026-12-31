@@ -28,6 +28,9 @@ class GpsPositions(private val context: Context) {
 
     fun permitted() = PERMISSIONS.any { context.checkSelfPermission(it) == PERMISSION_GRANTED }
 
+    /** Whether the exact position may be used, not only the rough area. */
+    fun precise() = context.checkSelfPermission(ACCESS_FINE_LOCATION) == PERMISSION_GRANTED
+
     fun enabled() = GPS_PROVIDER in manager.allProviders && manager.isProviderEnabled(GPS_PROVIDER)
 
     /** GPS runs only while this is collected. Collect it only when [permitted]. */

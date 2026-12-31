@@ -146,3 +146,18 @@ bike path beside the road counts as wrong here.
 
 Cold start, 7 starts, airplane mode off, with location permission: 1460 to 1553 ms (median 1492).
 For comparison, the M3 and M4 builds had medians of 1469 to 1490. 2 of 7 starts miss the 1.5 s target.
+
+## 2026-12-31, E1 ride recording, Fairphone 6 (Android 16)
+
+Debug build, USB connected, indoors, airplane mode off. **Not the E1 check**, which needs a 2-hour
+ride and its battery use.
+
+| What | Result |
+|---|---|
+| Screen off, battery power simulated, light then deep Doze forced, 42 s | one reading per second, longest pause 1 s |
+| Screen off, normal charging, 99 s, from Android's own location log | one reading per second, longest pause 1 s |
+| App killed while recording in the background, one run | goes on by itself, 4 s between readings |
+| Matching a synthetic 2-hour ride, 4,824 points, one run | 797 ms |
+
+Cold start, 8 starts, airplane mode off, with location permission: 1469 to 1555 ms (median 1494).
+E0 had 1492, so unchanged. 3 of 8 starts miss the 1.5 s target.

@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- Recording a ride with the screen off (E0). Neither gives network access. -->
+    <!-- Recording a ride with the screen off. None of them gives network access. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -20,15 +20,15 @@
         android:label="@string/app_name"
         android:allowBackup="false"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
-        <activity android:name=".MainActivity" android:exported="true"
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <!-- E0 spike, opened from the map. Goes away with E1. -->
-        <activity android:name=".RideActivity" android:exported="false" android:launchMode="singleTop"
+        <!-- E0 spike, opened from the list of rides. Goes away once the E0 check has passed. -->
+        <activity android:name=".RideCheckActivity" android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode" />
         <service android:name=".RideRecorder" android:exported="false" android:foregroundServiceType="location" />
     </application>

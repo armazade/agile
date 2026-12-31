@@ -52,12 +52,14 @@ fun RoutePanel(text: String, mode: TravelMode, onMode: (TravelMode) -> Unit, onC
 
 /** For example "1 h 5 min · 8.7 km". */
 @Composable
-fun Route.summary(): String {
-    val minutes = (seconds / 60).roundToInt().coerceAtLeast(1)
-    val time =
-        if (minutes < 60) stringResource(R.string.minutes, minutes)
-        else stringResource(R.string.hours_minutes, minutes / 60, minutes % 60)
-    return "$time · ${distanceText(meters)}"
+fun Route.summary(): String = "${durationText(seconds.coerceAtLeast(60.0))} · ${distanceText(meters)}"
+
+/** For example "12 min" or "1 h 5 min". */
+@Composable
+fun durationText(seconds: Double): String {
+    val minutes = (seconds / 60).roundToInt()
+    return if (minutes < 60) stringResource(R.string.minutes, minutes)
+    else stringResource(R.string.hours_minutes, minutes / 60, minutes % 60)
 }
 
 /** For example "350 m" or "8.7 km". */

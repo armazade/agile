@@ -1,21 +1,15 @@
 package dev.offlinemaps
 
-import android.Manifest.permission.ACCESS_FINE_LOCATION
-import android.Manifest.permission.POST_NOTIFICATIONS
-import android.content.pm.PackageManager.PERMISSION_GRANTED
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
-import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,8 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -35,114 +27,56 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.io.File
-import java.text.DateFormat
-import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.withContext
 
 /**
- * E0 spike, throwaway: record a ride, match it, and check the result against the ride as
- * remembered. Texts are not in strings.xml because this screen goes away with E1.
+ * E0 spike, throwaway: matches a ride and compares the result with the ride as remembered. It
+ * goes away once the E0 check has passed, so its texts are not in strings.xml.
  */
-class RideActivity : ComponentActivity() {
+class RideCheckActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         val app = application as OfflineMapsApp
+        val ride = app.rides.finished().find { it.startMs == intent.getLongExtra(RIDE, 0) } ?: return finish()
         val map = MapLibreSource(app, app.region, app.mapsDir)
-        val gps = GpsPositions(applicationContext)
         setContent {
             MaterialTheme(lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    var shown by remember { mutableStateOf<File?>(null) }
-                    BackHandler(enabled = shown != null) { shown = null }
-                    val file = shown
-                    if (file == null) RideList(gps) { shown = it } else RideCheck(file, map, app.matcher)
-                }
+                Surface(Modifier.fillMaxSize()) { RideCheck(app.rides, ride, map, app.matcher) }
             }
+        }
+    }
+
+    companion object {
+        private const val RIDE = "ride"
+
+        fun show(context: Context, ride: Ride) {
+            context.startActivity(Intent(context, RideCheckActivity::class.java).putExtra(RIDE, ride.startMs))
         }
     }
 }
 
 @Composable
-private fun ComponentActivity.RideList(gps: GpsPositions, onOpen: (File) -> Unit) {
-    val recording by RideRecorder.recording.collectAsState()
-    var problem by remember { mutableStateOf<String?>(null) }
-    val power = remember { getSystemService(PowerManager::class.java) }
-
-    fun start() {
-        problem = when {
-            checkSelfPermission(ACCESS_FINE_LOCATION) != PERMISSION_GRANTED -> "Precise location is needed to record a ride."
-            !gps.enabled() -> "Location is turned off."
-            else -> null
-        }
-        if (problem == null) RideRecorder.start(this)
-    }
-    val ask = rememberLauncherForActivityResult(RequestMultiplePermissions()) { start() }
-
-    Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-        Text("Bike rides", style = MaterialTheme.typography.headlineMedium)
-        val now = recording
-        if (now == null) {
-            Button(
-                onClick = {
-                    val notifications = if (Build.VERSION.SDK_INT >= 33) arrayOf(POST_NOTIFICATIONS) else emptyArray()
-                    ask.launch(GpsPositions.PERMISSIONS + notifications)
-                },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-            ) { Text("Start recording") }
-            if (power.isPowerSaveMode) Text("Battery saver is on. It may stop GPS while the screen is off.")
-        } else {
-            var time by remember { mutableLongStateOf(System.currentTimeMillis()) }
-            LaunchedEffect(Unit) { while (true) { time = System.currentTimeMillis(); delay(1000) } }
-            val last = now.last
-            Text(
-                "Recording for ${(time - now.startMs) / 60_000} min · ${now.fixes} readings\n" +
-                    if (last == null) "Waiting for GPS…" else "Last ${(time - last.timeMs) / 1000} s ago, accurate to ${last.accuracy.toInt()} m",
-                Modifier.padding(top = 16.dp),
-            )
-            Button({ RideRecorder.stop(this@RideList) }, Modifier.fillMaxWidth().padding(vertical = 16.dp)) { Text("Stop recording") }
-        }
-        problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-
-        // Read again whenever a recording starts or stops.
-        val rides = remember(now == null) {
-            RideRecorder.ridesDir(this@RideList).listFiles { f -> f.extension == "csv" }.orEmpty().sortedDescending()
-        }
-        LazyColumn {
-            items(rides.filter { it.nameWithoutExtension != now?.startMs?.toString() }) { ride ->
-                val date = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    .format(Date(ride.nameWithoutExtension.toLongOrNull() ?: 0))
-                Text(date, Modifier.fillMaxWidth().clickable { onOpen(ride) }.padding(vertical = 14.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun ComponentActivity.RideCheck(file: File, map: MapSource, matcher: TrackMatcher) {
+private fun ComponentActivity.RideCheck(rides: RideStore, ride: Ride, map: MapSource, matcher: TrackMatcher) {
     var fixes by remember { mutableStateOf<List<Fix>>(emptyList()) }
     var track by remember { mutableStateOf<Track?>(null) }
     var result by remember { mutableStateOf<MatchResult?>(null) }
     var airplane by remember { mutableStateOf(false) }
-    LaunchedEffect(file) {
+    LaunchedEffect(ride) {
         val read = withContext(Dispatchers.IO) {
-            val all = file.readLines().mapNotNull(Fix::parse)
+            val all = rides.read(ride)
             all to trackOf(all)
         }
         fixes = read.first
@@ -169,7 +103,7 @@ private fun ComponentActivity.RideCheck(file: File, map: MapSource, matcher: Tra
     LaunchedEffect(report, matched) {
         if (report == null || matched == null) return@LaunchedEffect
         Log.i("Ride", report.replace("\n", " | "))
-        withContext(Dispatchers.IO) { File(file.path.removeSuffix("csv") + "txt").writeText(report + "\n") }
+        withContext(Dispatchers.IO) { rides.report(ride).writeText(report + "\n") }
     }
 
     Column(Modifier.fillMaxSize()) {
