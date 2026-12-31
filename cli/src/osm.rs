@@ -108,6 +108,52 @@ pub fn read(path: &Path, district_levels: &[String]) -> Result<Extract> {
     Ok(resolve(nodes, ways, relations))
 }
 
+/// A line on the map with whatever its tags were turned into.
+pub struct Line<T> {
+    pub id: i64,
+    pub kind: T,
+    /// Node id and position. Two lines that share a node are connected there.
+    pub nodes: Vec<(i64, Position)>,
+}
+
+/// The ways for which `kind` gives something, sorted by id.
+pub fn read_lines<T: Send>(
+    path: &Path,
+    kind: impl Fn(&Tags) -> Option<T> + Sync + Send,
+) -> Result<Vec<Line<T>>> {
+    let mut ways = collect(path, |element| match element {
+        Element::Way(w) => {
+            let kind = kind(&w.tags().collect())?;
+            Some((w.id(), kind, w.refs().collect::<Vec<i64>>()))
+        }
+        _ => None,
+    })?;
+    ways.sort_by_key(|(id, ..)| *id);
+
+    let wanted: HashSet<i64> = ways.iter().flat_map(|(.., refs)| refs).copied().collect();
+    let node = |id: i64, position: Position| wanted.contains(&id).then_some((id, position));
+    let positions: HashMap<i64, Position> = collect(path, |element| match element {
+        Element::DenseNode(n) => node(n.id(), (n.lat(), n.lon())),
+        Element::Node(n) => node(n.id(), (n.lat(), n.lon())),
+        _ => None,
+    })?
+    .into_iter()
+    .collect();
+    let locate = |refs: Vec<i64>| {
+        (refs.iter())
+            .filter_map(|id| Some((*id, *positions.get(id)?)))
+            .collect()
+    };
+    Ok(ways
+        .into_iter()
+        .map(|(id, kind, refs)| Line {
+            id,
+            kind,
+            nodes: locate(refs),
+        })
+        .collect())
+}
+
 fn collect<T: Send>(path: &Path, f: impl Fn(Element) -> Option<T> + Sync + Send) -> Result<Vec<T>> {
     ElementReader::from_path(path)?.par_map_reduce(
         |element| f(element).into_iter().collect(),

@@ -220,6 +220,7 @@ version = "0.1.0"
 dependencies = [
  "maps_core",
  "osmpbf",
+ "rusqlite",
 ]
 
 [[package]]

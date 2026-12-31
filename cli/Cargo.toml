@@ -7,3 +7,4 @@ publish.workspace = true
 [dependencies]
 maps_core = { path = "../core" }
 osmpbf.workspace = true
+rusqlite.workspace = true

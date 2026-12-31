@@ -249,14 +249,14 @@ fn add_poi(same: &mut Vec<Poi>, poi: Poi, merges_anywhere: bool) {
 }
 
 /// Finds the district and postcode of a position.
-struct Areas {
+pub struct Areas {
     /// One list per configured level, most local first.
     districts: Vec<Vec<Area>>,
     postcodes: Vec<Area>,
 }
 
 impl Areas {
-    fn new(areas: Vec<Area>, levels: &[String]) -> Self {
+    pub fn new(areas: Vec<Area>, levels: &[String]) -> Self {
         let (postcodes, districts): (Vec<Area>, Vec<Area>) = areas
             .into_iter()
             .partition(|a| a.kind == AreaKind::Postcode);
@@ -274,7 +274,7 @@ impl Areas {
     }
 
     /// The two most local district names, such as "Prenzlauer Berg, Pankow".
-    fn district(&self, position: Position) -> Option<String> {
+    pub fn district(&self, position: Position) -> Option<String> {
         let mut names: Vec<&str> = (self.districts.iter())
             .filter_map(|level| level.iter().find(|a| a.contains(position)))
             .map(|a| a.name.as_str())

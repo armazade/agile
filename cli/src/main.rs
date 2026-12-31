@@ -1,8 +1,10 @@
-//! Builds the search index on the laptop, and queries and benchmarks it.
+//! Builds the search index and the list of rideable streets on the laptop, and queries and
+//! benchmarks the index.
 
 mod build;
 mod osm;
 mod region;
+mod streets;
 mod tags;
 
 use std::error::Error;
@@ -17,6 +19,7 @@ use crate::region::{Region, parse_position};
 
 const USAGE: &str = "usage:
   cli build-index [--region NAME]
+  cli build-streets [--region NAME]
   cli search QUERY [--near LAT,LON] [--region NAME]
   cli nearby CATEGORY [--near LAT,LON] [--region NAME]
   cli bench [--region NAME]";
@@ -43,6 +46,7 @@ fn run(mut args: Vec<String>) -> Result<(), Box<dyn Error>> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args[..] {
         ["build-index"] => build::build_index(&region),
+        ["build-streets"] => streets::build_streets(&region),
         ["search", query] => search(&region, query, near),
         ["nearby", query] => nearby(&region, query, near),
         ["bench"] => bench(&region),
