@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -48,11 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import java.io.IOException
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -68,9 +71,9 @@ private enum class Obstacle(@param:StringRes val text: Int, val settings: String
     LOCATION_OFF(R.string.location_off, Settings.ACTION_LOCATION_SOURCE_SETTINGS),
 }
 
-/** Covers the map: starts and stops recording, and lists the rides. */
+/** Covers the map: starts and stops recording, shows how much is explored, and lists the rides. */
 @Composable
-fun RidesPanel(rides: RideStore, gps: GpsPositions, onClose: () -> Unit) {
+fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPositions, onClose: () -> Unit) {
     val activity = LocalActivity.current!!
     val scope = rememberCoroutineScope()
     val recording by RideRecorder.recording.collectAsState()
@@ -79,6 +82,9 @@ fun RidesPanel(rides: RideStore, gps: GpsPositions, onClose: () -> Unit) {
     val saved by produceState<Rides?>(null, idle, changes) {
         value = withContext(Dispatchers.IO) { Rides(rides.finished(), if (idle) rides.unfinished() else null) }
     }
+    // Keeps the last score while a new ride is being matched.
+    val explored by produceState<Explored?>(null, saved) { if (saved != null) value = explorer.explored() }
+    var showingDistricts by remember { mutableStateOf(false) }
     var obstacle by remember { mutableStateOf<Obstacle?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -182,6 +188,7 @@ fun RidesPanel(rides: RideStore, gps: GpsPositions, onClose: () -> Unit) {
                 if (list.isEmpty()) item {
                     Text(stringResource(R.string.no_rides), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (list.isNotEmpty()) exploredItems(explored, region, showingDistricts) { showingDistricts = !showingDistricts }
                 items(list, key = Ride::startMs) { ride ->
                     RideRow(rides, ride, onOpen = { RideCheckActivity.show(activity, ride) }, onDelete = { deleting = ride })
                 }
@@ -215,6 +222,48 @@ fun RidesPanel(rides: RideStore, gps: GpsPositions, onClose: () -> Unit) {
             dismissButton = { TextButton({ deleting = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
+}
+
+/** The score for the whole city, and below it the districts with ridden streets once [open]. */
+private fun LazyListScope.exploredItems(explored: Explored?, region: Region, open: Boolean, onToggle: () -> Unit) {
+    item("explored") {
+        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp)) {
+            when (explored) {
+                null -> Text(stringResource(R.string.counting_rides))
+                is Explored.Failed -> Text(stringResource(R.string.explored_failed, explored.reason), color = MaterialTheme.colorScheme.error)
+                is Explored.Found -> {
+                    Text(
+                        stringResource(R.string.explored_share, percentText(explored.riddenMeters, explored.meters), region.displayName),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    val color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Text(stringResource(R.string.explored_distance, explored.riddenMeters / 1000, explored.meters / 1000), color = color)
+                    if (explored.uncounted > 0) Text(
+                        pluralStringResource(R.plurals.rides_uncounted, explored.uncounted, explored.uncounted),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Text(stringResource(if (open) R.string.hide_districts else R.string.show_districts), color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+    val districts = (explored as? Explored.Found)?.districts?.filter { it.riddenMeters > 0 }.orEmpty()
+    if (open) items(districts.sortedByDescending { it.riddenMeters / it.meters }, key = DistrictScore::name) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            Text(it.name, Modifier.weight(1f))
+            Text(percentText(it.riddenMeters, it.meters))
+        }
+    }
+    item("explored end") { HorizontalDivider() }
+}
+
+/** With two decimals below 1 %, where a single ride would otherwise change nothing. */
+private fun percentText(part: Double, whole: Double): String {
+    val share = if (whole > 0) part / whole else 0.0
+    val format = NumberFormat.getPercentInstance()
+    format.minimumFractionDigits = if (share < 0.01) 2 else 1
+    format.maximumFractionDigits = format.minimumFractionDigits
+    return format.format(share)
 }
 
 /** How long the ride has been going, and whether GPS works. */

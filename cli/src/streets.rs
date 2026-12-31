@@ -90,7 +90,10 @@ impl Kind {
             || get("area") == "yes"
             || !invited
                 && ["access", "vehicle"].iter().any(|key| {
-                    !matches!(get(key), "" | "yes" | "permissive" | "destination" | "designated")
+                    !matches!(
+                        get(key),
+                        "" | "yes" | "permissive" | "destination" | "designated"
+                    )
                 });
         if barred {
             return None;
@@ -176,6 +179,11 @@ impl Piece {
         (self.points[self.points.len() - 1], Xy(1.0, 0.0)) // only by rounding
     }
 
+    /// From one end to the other.
+    fn heading(&self) -> Xy {
+        self.points[self.points.len() - 1].minus(self.points[0])
+    }
+
     fn is_same_street(&self, other: &Piece) -> bool {
         self.way == other.way || self.kind.name.is_some() && self.kind.name == other.kind.name
     }
@@ -188,14 +196,24 @@ impl Piece {
 /// Finds pieces near a point.
 #[derive(Default)]
 struct Grid {
-    /// Piece, and how far along it the segment starts.
-    cells: HashMap<(i32, i32), Vec<(usize, usize, f64)>>,
+    cells: HashMap<(i32, i32), Vec<Segment>>,
+}
+
+struct Segment {
+    piece: usize,
+    /// Its first point.
+    point: usize,
+    /// How far along the piece it starts.
+    along: f64,
 }
 
 const CELL_METRES: f64 = 50.0; // not less than the longest distance searched
 
 fn cell(p: Xy) -> (i32, i32) {
-    ((p.0 / CELL_METRES).floor() as i32, (p.1 / CELL_METRES).floor() as i32)
+    (
+        (p.0 / CELL_METRES).floor() as i32,
+        (p.1 / CELL_METRES).floor() as i32,
+    )
 }
 
 struct Near {
@@ -211,7 +229,11 @@ impl Grid {
             let (a, b) = (cell(p[0]), cell(p[1]));
             for x in a.0.min(b.0)..=a.0.max(b.0) {
                 for y in a.1.min(b.1)..=a.1.max(b.1) {
-                    self.cells.entry((x, y)).or_default().push((index, i, along));
+                    self.cells.entry((x, y)).or_default().push(Segment {
+                        piece: index,
+                        point: i,
+                        along,
+                    });
                 }
             }
             along += p[1].minus(p[0]).length();
@@ -230,7 +252,12 @@ impl Grid {
         let mut found: BTreeMap<usize, Near> = BTreeMap::new();
         let (cx, cy) = cell(point);
         let around = (cx - 1..=cx + 1).flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)));
-        for &(index, i, along) in around.filter_map(|c| self.cells.get(&c)).flatten() {
+        for &Segment {
+            piece: index,
+            point: i,
+            along,
+        } in around.filter_map(|c| self.cells.get(&c)).flatten()
+        {
             let piece = &pieces[index];
             let Some(limit) = limit(piece) else { continue };
             let start = piece.points[i];
@@ -296,7 +323,9 @@ fn network(pieces: Vec<Piece>) -> Network {
         streets.add(i, piece);
         counts[i] = !mostly(piece, |point, direction| {
             let limit = |other: &Piece| same_street_limit(piece, other);
-            !counting.near(&pieces, point, Some(direction), limit).is_empty()
+            !counting
+                .near(&pieces, point, Some(direction), limit)
+                .is_empty()
         });
         if counts[i] {
             counting.add(i, piece);
@@ -312,7 +341,9 @@ fn network(pieces: Vec<Piece>) -> Network {
         let hosts: Vec<Option<usize>> = (0..piece.slots)
             .map(|slot| {
                 let (point, direction) = piece.slot(slot);
-                let near = streets.near(&pieces, point, Some(direction), |_| Some(PATH_TO_STREET_METRES));
+                let near = streets.near(&pieces, point, Some(direction), |_| {
+                    Some(PATH_TO_STREET_METRES)
+                });
                 let nearest = near.iter().min_by(|a, b| a.metres.total_cmp(&b.metres));
                 nearest.map(|n| n.piece)
             })
@@ -327,13 +358,19 @@ fn network(pieces: Vec<Piece>) -> Network {
         let is_connector = piece.metres <= CONNECTOR_METRES
             && (0..piece.slots).all(|slot| {
                 let (point, _) = piece.slot(slot);
-                !streets.near(&pieces, point, None, |_| Some(PATH_TO_STREET_METRES)).is_empty()
+                !streets
+                    .near(&pieces, point, None, |_| Some(PATH_TO_STREET_METRES))
+                    .is_empty()
             });
         if piece.kind.class == Class::Access || is_connector {
             continue;
         }
         let is_double = mostly(piece, |point, direction| {
-            !own_paths.near(&pieces, point, Some(direction), |_| Some(PATH_TO_PATH_METRES)).is_empty()
+            !own_paths
+                .near(&pieces, point, Some(direction), |_| {
+                    Some(PATH_TO_PATH_METRES)
+                })
+                .is_empty()
         });
         if is_double {
             side_paths.add(i, piece);
@@ -346,9 +383,14 @@ fn network(pieces: Vec<Piece>) -> Network {
     // Seen from the slot that counts, so that none is left out where a street bends.
     let paths_of = |i: usize, slot: usize| -> Vec<Slot> {
         let (point, direction) = pieces[i].slot(slot);
-        let near = paths.near(&pieces, point, Some(direction), |_| Some(PATH_TO_STREET_METRES));
+        let near = paths.near(&pieces, point, Some(direction), |_| {
+            Some(PATH_TO_STREET_METRES)
+        });
         (near.into_iter().map(|n| (n.piece, n.slot)))
-            .filter(|path| host.get(path).is_some_and(|h| pieces[*h].is_same_street(&pieces[i])))
+            .filter(|path| {
+                host.get(path)
+                    .is_some_and(|h| pieces[*h].is_same_street(&pieces[i]))
+            })
             .collect()
     };
     for (i, piece) in pieces.iter().enumerate().filter(|(i, _)| counts[*i]) {
@@ -365,7 +407,9 @@ fn network(pieces: Vec<Piece>) -> Network {
                     }
                 }
             } else {
-                let near = side_paths.near(&pieces, point, Some(direction), |_| Some(PATH_TO_PATH_METRES));
+                let near = side_paths.near(&pieces, point, Some(direction), |_| {
+                    Some(PATH_TO_PATH_METRES)
+                });
                 sides.extend(near.into_iter().map(|n| (n.piece, n.slot)));
             }
             beside.extend(sides.into_iter().map(|side| (side, (i, slot))));
@@ -410,9 +454,20 @@ fn cut(lines: Vec<Line<Kind>>, scale: f64) -> Vec<Piece> {
         }
     }
     pieces.retain(|p| p.metres > 0.0);
-    pieces.sort_by(|a, b| {
-        let key = |p: &Piece| (p.kind.class, p.way);
-        (key(a).0, &a.kind.name, key(a).1).cmp(&(key(b).0, &b.kind.name, key(b).1))
+
+    // All of one carriageway before the other, or some of both would count.
+    let mut longest: HashMap<Option<String>, (f64, Xy)> = HashMap::new();
+    for piece in &pieces {
+        let best = longest
+            .entry(piece.kind.name.clone())
+            .or_insert((0.0, Xy(0.0, 0.0)));
+        if piece.metres > best.0 {
+            *best = (piece.metres, piece.heading());
+        }
+    }
+    pieces.sort_by_cached_key(|p| {
+        let goes_back = p.kind.oneway && p.heading().dot(longest[&p.kind.name].1) < 0.0;
+        (p.kind.class, p.kind.name.clone(), goes_back, p.way)
     });
     pieces
 }
@@ -427,14 +482,18 @@ pub fn build_streets(region: &Region) -> Result<(), Box<dyn Error>> {
     let (mut cities, areas): (Vec<_>, Vec<_>) =
         (areas.into_iter()).partition(|a| a.kind == AreaKind::District(level.clone()));
     cities.retain(|a| a.name == *city);
-    let city = cities.first().ok_or_else(|| format!("no complete area {city}"))?;
+    let city = cities
+        .first()
+        .ok_or_else(|| format!("no complete area {city}"))?;
     let areas = Areas::new(areas, &region.district_levels);
 
     let lines = osm::read_lines(&region.extract, Kind::from_tags).map_err(failed)?;
     let network = network(cut(lines, region.center.0.to_radians().cos()));
     write(region, network, |position| {
         let is_inside = city.contains(position);
-        is_inside.then(|| most_local_district(&areas, position)).flatten()
+        is_inside
+            .then(|| most_local_district(&areas, position))
+            .flatten()
     })?;
     println!(
         "wrote {} ({:.1} MB) in {:.1?}",
@@ -449,13 +508,23 @@ pub fn build_streets(region: &Region) -> Result<(), Box<dyn Error>> {
 /// larger area. So this also looks a few metres to each side.
 fn most_local_district(areas: &Areas, (lat, lon): Position) -> Option<String> {
     const STEP: f64 = 0.0001;
-    let around = [(0.0, 0.0), (STEP, 0.0), (-STEP, 0.0), (0.0, STEP), (0.0, -STEP)];
-    let names = around.iter().filter_map(|(n, e)| areas.district((lat + n, lon + e)));
+    let around = [
+        (0.0, 0.0),
+        (STEP, 0.0),
+        (-STEP, 0.0),
+        (0.0, STEP),
+        (0.0, -STEP),
+    ];
+    let names = around
+        .iter()
+        .filter_map(|(n, e)| areas.district((lat + n, lon + e)));
     // The first of those with the most levels.
-    names.reduce(|best, name| match name.matches(", ").count() > best.matches(", ").count() {
-        true => name,
-        false => best,
-    })
+    names.reduce(
+        |best, name| match name.matches(", ").count() > best.matches(", ").count() {
+            true => name,
+            false => best,
+        },
+    )
 }
 
 fn write(
@@ -492,7 +561,10 @@ fn write(
     let mut ids: HashMap<&str, i64> = HashMap::new();
     for (id, (name, metres)) in (1i64..).zip(&totals) {
         ids.insert(name, id);
-        db.execute("INSERT INTO district VALUES (?, ?, ?)", params![id, name, metres])?;
+        db.execute(
+            "INSERT INTO district VALUES (?, ?, ?)",
+            params![id, name, metres],
+        )?;
     }
     for (i, piece) in pieces.iter().enumerate() {
         let district = districts[i].as_deref().map(|name| ids[name]);
@@ -501,26 +573,31 @@ fn write(
         }
         let shape = polyline(&piece.shape);
         (i, piece.way, piece.slots, district, &shape).hash(&mut version);
-        db.prepare_cached("INSERT INTO piece VALUES (?, ?, ?, ?, ?, ?)")?.execute(params![
-            i as i64,
-            piece.way,
-            piece.slots as i64,
-            piece.metres,
-            district,
-            shape
-        ])?;
+        db.prepare_cached("INSERT INTO piece VALUES (?, ?, ?, ?, ?, ?)")?
+            .execute(params![
+                i as i64,
+                piece.way,
+                piece.slots as i64,
+                piece.metres,
+                district,
+                shape
+            ])?;
     }
     for ((side, side_slot), (piece, slot)) in &beside {
         (side, side_slot, piece, slot).hash(&mut version);
-        db.prepare_cached("INSERT INTO beside VALUES (?, ?, ?, ?)")?.execute(params![
-            *side as i64,
-            *side_slot as i64,
-            *piece as i64,
-            *slot as i64
-        ])?;
+        db.prepare_cached("INSERT INTO beside VALUES (?, ?, ?, ?)")?
+            .execute(params![
+                *side as i64,
+                *side_slot as i64,
+                *piece as i64,
+                *slot as i64
+            ])?;
     }
     let version = format!("{}-{:016x}", region.snapshot, version.finish());
-    db.execute("INSERT INTO info VALUES (?, ?)", params![version, region.snapshot])?;
+    db.execute(
+        "INSERT INTO info VALUES (?, ?)",
+        params![version, region.snapshot],
+    )?;
     db.execute_batch("COMMIT; ANALYZE;")?;
     db.close().map_err(|(_, e)| e)?;
     fs::rename(&part, &region.streets_db)?;
@@ -552,4 +629,198 @@ fn polyline(shape: &[Position]) -> String {
         last = now;
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(tags: &[(&'static str, &'static str)]) -> Option<Class> {
+        Kind::from_tags(&tags.iter().copied().collect()).map(|kind| kind.class)
+    }
+
+    #[test]
+    fn only_what_a_bike_may_use() {
+        let street = Some(Class::Street);
+        assert_eq!(kind(&[("highway", "residential")]), street);
+        // The bike path beside it is compulsory, and riding that counts for the street.
+        assert_eq!(
+            kind(&[("highway", "primary"), ("bicycle", "use_sidepath")]),
+            street
+        );
+        assert_eq!(
+            kind(&[("highway", "residential"), ("access", "destination")]),
+            street
+        );
+        assert_eq!(
+            kind(&[("highway", "residential"), ("access", "private")]),
+            None
+        );
+        assert_eq!(
+            kind(&[("highway", "living_street"), ("bicycle", "no")]),
+            None
+        );
+        assert_eq!(kind(&[("highway", "motorway")]), None);
+        assert_eq!(kind(&[("highway", "trunk"), ("motorroad", "yes")]), None);
+        assert_eq!(kind(&[("highway", "steps")]), None);
+        assert_eq!(kind(&[("highway", "pedestrian")]), None);
+        assert_eq!(
+            kind(&[("highway", "pedestrian"), ("bicycle", "yes")]),
+            street
+        );
+        assert_eq!(kind(&[("highway", "footway")]), None);
+        assert_eq!(
+            kind(&[("highway", "footway"), ("bicycle", "yes")]),
+            Some(Class::Path)
+        );
+        assert_eq!(kind(&[("highway", "track")]), Some(Class::Path));
+        assert_eq!(kind(&[("highway", "track"), ("vehicle", "no")]), None);
+        assert_eq!(kind(&[("highway", "service"), ("name", "Am Hof")]), street);
+        let driveway = [
+            ("highway", "service"),
+            ("service", "driveway"),
+            ("name", "Am Hof"),
+        ];
+        assert_eq!(kind(&driveway), Some(Class::Access));
+    }
+
+    /// Class, name, whether it is one-way, and points in metres east and north.
+    type Drawn<'a> = (Class, &'a str, bool, &'a [(i32, i32)]);
+
+    /// Points at the same place are the same node.
+    fn lines(lines: &[Drawn]) -> Network {
+        let line = |(id, (class, name, oneway, points)): (i64, &Drawn)| Line {
+            id,
+            kind: Kind {
+                class: *class,
+                name: (!name.is_empty()).then(|| name.to_string()),
+                oneway: *oneway,
+            },
+            nodes: (points.iter())
+                .map(|(x, y)| {
+                    let position = (f64::from(*y) / 111_200.0, f64::from(*x) / 111_200.0);
+                    (i64::from(*x) * 100_000 + i64::from(*y), position)
+                })
+                .collect(),
+        };
+        network(cut((1..).zip(lines).map(line).collect(), 1.0))
+    }
+
+    impl Network {
+        /// Way and length of what counts.
+        fn counting(&self) -> Vec<(i64, i64)> {
+            let counting = self
+                .pieces
+                .iter()
+                .zip(&self.counts)
+                .filter(|(_, counts)| **counts);
+            let mut found: Vec<_> = counting
+                .map(|(p, _)| (p.way, p.metres.round() as i64))
+                .collect();
+            found.sort();
+            found
+        }
+
+        /// How many slots of `piece_way` count when all of `side_way` is ridden.
+        fn covered(&self, side_way: i64, piece_way: i64) -> usize {
+            let slots = (self.beside.iter())
+                .filter(|((side, _), (piece, _))| {
+                    self.pieces[*side].way == side_way && self.pieces[*piece].way == piece_way
+                })
+                .map(|(_, slot)| slot);
+            slots.collect::<BTreeSet<_>>().len()
+        }
+    }
+
+    use Class::{Access, Path, Street};
+
+    #[test]
+    fn streets_are_cut_at_junctions() {
+        let network = lines(&[
+            (Street, "A", false, &[(0, 0), (100, 0), (300, 0)]),
+            (Street, "B", false, &[(100, 0), (100, 200)]),
+            (Access, "", false, &[(300, 0), (300, 50)]),
+        ]);
+        assert_eq!(network.counting(), [(1, 100), (1, 200), (2, 200)]);
+        // B only starts at A, and the end of A only continues its start.
+        assert!(network.beside.is_empty());
+    }
+
+    #[test]
+    fn two_carriageways_and_their_bike_paths_are_one_street() {
+        let network = lines(&[
+            (Street, "A", true, &[(0, 0), (300, 0)]),
+            (Street, "A", true, &[(300, 40), (0, 40)]),
+            (Path, "", false, &[(0, -12), (300, -12)]),
+            (Path, "", false, &[(0, 52), (300, 52)]),
+            (Access, "", false, &[(0, 58), (300, 58)]),
+        ]);
+        assert_eq!(network.counting().len(), 1);
+        let (way, _) = network.counting()[0];
+        for side in (1..=5).filter(|side| *side != way) {
+            assert_eq!(network.covered(side, way), 30, "way {side}");
+        }
+    }
+
+    #[test]
+    fn parallel_streets_with_other_names_stay_apart() {
+        let network = lines(&[
+            (Street, "A", false, &[(0, 0), (300, 0)]),
+            (Street, "B", false, &[(0, 20), (300, 20)]),
+            // Nearer to A, so it only counts for A.
+            (Path, "", false, &[(0, 8), (300, 8)]),
+        ]);
+        assert_eq!(network.counting(), [(1, 300), (2, 300)]);
+        assert_eq!((network.covered(3, 1), network.covered(3, 2)), (30, 0));
+    }
+
+    #[test]
+    fn a_path_counts_itself_unless_it_runs_beside_something() {
+        let network = lines(&[
+            (Street, "A", false, &[(0, 0), (300, 0)]),
+            (Path, "", false, &[(150, 100), (150, 400)]),
+            (Path, "", false, &[(158, 100), (158, 400)]),
+            // From the street to the path: only a connection.
+            (Path, "", false, &[(100, 0), (110, 20)]),
+            // A yard away from any street.
+            (Access, "", false, &[(0, 200), (100, 200)]),
+        ]);
+        assert_eq!(
+            network
+                .counting()
+                .iter()
+                .filter(|(way, _)| *way > 1)
+                .count(),
+            1
+        );
+        let covered = network.covered(3, 2) + network.covered(2, 3);
+        assert_eq!(covered, 30);
+    }
+
+    #[test]
+    fn a_path_round_a_bend_leaves_no_slot_out() {
+        let network = lines(&[
+            (
+                Street,
+                "A",
+                false,
+                &[(0, 0), (200, 0), (300, 60), (400, 200)],
+            ),
+            (
+                Path,
+                "",
+                false,
+                &[(0, -12), (203, -12), (308, 51), (411, 194)],
+            ),
+        ]);
+        let street = network.pieces.iter().find(|p| p.way == 1).unwrap();
+        assert!(network.covered(2, 1) >= street.slots - 1);
+    }
+
+    #[test]
+    fn shapes_are_encoded_like_valhalla_does() {
+        // The example from Google's description, with six decimals instead of five.
+        let shape = [(3.85, -12.02), (4.07, -12.095), (4.3252, -12.6453)];
+        assert_eq!(polyline(&shape), "_p~iF~ps|U_ulLnnqC_mqNvxq`@");
+    }
 }

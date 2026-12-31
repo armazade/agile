@@ -21,6 +21,16 @@
     <string name="recording_for">Recording for %1$s</string>
     <string name="last_reading">Last GPS reading %1$d s ago, accurate to %2$d m</string>
     <string name="no_rides">No rides yet</string>
+    <string name="counting_rides">Counting the streets you rode…</string>
+    <string name="explored_share">%1$s of %2$s explored</string>
+    <string name="explored_distance">%1$.1f of %2$.0f km of streets</string>
+    <string name="explored_failed">Explored streets are not available: %1$s</string>
+    <string name="show_districts">Show districts</string>
+    <string name="hide_districts">Hide districts</string>
+    <plurals name="rides_uncounted">
+        <item quantity="one">%1$d ride could not be counted</item>
+        <item quantity="other">%1$d rides could not be counted</item>
+    </plurals>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="delete_ride">Delete ride</string>

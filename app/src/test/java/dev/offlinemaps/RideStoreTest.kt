@@ -2,6 +2,7 @@ package dev.offlinemaps
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.BitSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -73,6 +74,25 @@ class RideStoreTest {
         assertEquals(600.0, summary.meters, 1.0)
         assertEquals(100.0, summary.seconds, 0.0)
     }
+
+    @Test fun `what a ride covers is remembered for one version of the map only`() {
+        store.record(start, listOf(fix(0)))
+        store.finish()
+        val ride = store.finished().single()
+        assertNull(store.coverage(ride, "a"))
+        for (coverage in listOf(emptyMap(), mapOf(7 to bits(0, 3, 200), 9 to bits(1)))) {
+            store.saveCoverage(ride, "a", coverage)
+            assertEquals(coverage, store.coverage(ride, "a"))
+            assertNull(store.coverage(ride, "b"))
+        }
+        store.delete(ride)
+        assertEquals(0, dir.list()!!.size)
+        // Matching may end after the ride was deleted.
+        store.saveCoverage(ride, "a", mapOf(7 to bits(1)))
+        assertEquals(0, dir.list()!!.size)
+    }
+
+    private fun bits(vararg slots: Int) = BitSet().apply { slots.forEach(::set) }
 
     @Test fun `deleting a ride leaves nothing of it and keeps the others`() {
         for (s in listOf(5L, 10L)) {

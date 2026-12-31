@@ -13,6 +13,7 @@ data class Region(
     fun map(dir: File) = File(dir, "$name.pmtiles")
     fun routing(dir: File) = File(dir, "$name.tar")
     fun search(dir: File) = File(dir, "$name.db")
+    fun streets(dir: File) = File(dir, "$name-streets.db")
 
     operator fun contains(p: GeoPoint) =
         p.lat in southWest.lat..northEast.lat && p.lon in southWest.lon..northEast.lon

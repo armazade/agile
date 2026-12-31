@@ -75,6 +75,7 @@ fun MapScreen(
     gps: GpsPositions,
     region: Region,
     rides: RideStore,
+    explorer: Explorer,
     openRides: Flow<Unit>,
 ) {
     val activity = LocalActivity.current!!
@@ -274,7 +275,7 @@ fun MapScreen(
             }
             SearchPanel(search, center, ui.place?.name.orEmpty(), onPlace = show, onClose = ui::closeSearch)
         }
-        if (ui.showingRides) RidesPanel(rides, gps, onClose = ui::closeRides)
+        if (ui.showingRides) RidesPanel(rides, explorer, region, gps, onClose = ui::closeRides)
     }
 }
 

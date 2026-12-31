@@ -161,3 +161,29 @@ ride and its battery use.
 
 Cold start, 8 starts, airplane mode off, with location permission: 1469 to 1555 ms (median 1494).
 E0 had 1492, so unchanged. 3 of 8 starts miss the 1.5 s target.
+
+## 2026-12-31, E2 explored score, Fairphone 6 (Android 16) and laptop (Apple M4)
+
+Debug build, USB connected, airplane mode off. **Only synthetic rides**, not a real one: bicycle
+routes with one reading per second at 4.5 m/s and slowly drifting noise. Data: berlin-261226.
+
+| What | Result |
+|---|---|
+| Building `streets.db` (15.3 MB; 7,541 km that count, in 97 districts), laptop | 6 s |
+| First score of 3 new rides, 63 km together, one run, with 624 ms for loading the engine | 5.2 s |
+| Same 3 rides again, two runs | 126, 149 ms |
+
+Accuracy, laptop, same Valhalla version, 40 routes of 258 km together, against the same routes
+without noise. 243 km of them count; the rest is mostly paths without a bicycle tag.
+
+| Noise | Counted, of what should count | Counted but not ridden |
+|---|---|---|
+| 3 m | 100.0% | 0.1% |
+| 5 m | 99.7% | 0.4% |
+| 8 m | 99.4% | 0.8% |
+
+A 21 km ride repeated with other noise added 0.13 km (0.7%): pieces that were just below 80% the
+first time. The phone gave the same city and district scores as a separate script on the laptop.
+
+Cold start, 8 starts, airplane mode off, with location permission: 1417 to 1530 ms (median 1499).
+E1 had 1494, so unchanged within the noise. 4 of 8 starts miss the 1.5 s target.

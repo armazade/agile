@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.Writer
+import java.util.BitSet
 import java.util.concurrent.ConcurrentHashMap
 import org.xml.sax.SAXException
 
@@ -60,9 +61,33 @@ class RideStore(private val dir: File) {
     /** Where the E0 check writes its result. */
     fun report(ride: Ride) = file(ride.startMs, "txt")
 
+    /** What [saveCoverage] stored, unless that was with another [version] of the map data or rules. */
+    fun coverage(ride: Ride, version: String): Coverage? {
+        val file = file(ride.startMs, COVERAGE)
+        if (!file.exists()) return null
+        return file.useLines { lines ->
+            val rest = lines.iterator()
+            if (!rest.hasNext() || rest.next() != version) return null
+            rest.asSequence().associate { line ->
+                val numbers = line.split(',').map(String::toInt)
+                numbers.first() to BitSet().apply { numbers.drop(1).forEach(::set) }
+            }
+        }
+    }
+
+    /** Can always be worked out again from the ride, so it is not exported. */
+    fun saveCoverage(ride: Ride, version: String, coverage: Coverage) {
+        val lines = coverage.map { (piece, slots) -> "$piece,${slots.stream().toArray().joinToString(",")}" }
+        val incomplete = file(ride.startMs, "tmp")
+        incomplete.writeText((listOf(version) + lines).joinToString("\n"))
+        // The ride may have been deleted in the meantime. Then nothing of it may stay.
+        if (!ride.file.exists() || !incomplete.renameTo(file(ride.startMs, COVERAGE))) incomplete.delete()
+    }
+
     fun delete(ride: Ride) {
         ride.file.delete()
         report(ride).delete()
+        file(ride.startMs, COVERAGE).delete()
         summaries.remove(ride.startMs)
     }
 
@@ -111,5 +136,6 @@ class RideStore(private val dir: File) {
     private companion object {
         const val FINISHED = "csv"
         const val UNFINISHED = "rec"
+        const val COVERAGE = "cover"
     }
 }
