@@ -240,3 +240,22 @@ made the empty line layer at the start, was slower: median 1542 against 1525 ms,
 | Counting 20% of Berlin (1,508 km, 32,062 pieces), already matched, 4 runs | 581 to 602 ms |
 
 Drawing those 1,508 km skipped no frames on the main thread. Panning with them was not measured.
+
+## 2027-01-01, E3.1 layer picker, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off, with location permission, Explored chosen, one
+synthetic ride. Cold start, process start to map fully rendered. The builds took turns in the same copy
+of the app, 5 starts after each install and a warm-up, 20 starts each:
+
+| Build | Median | Mean | Range |
+|---|---|---|---|
+| E3, light bulb | 1555 ms | 1553 ms | 1488 to 1604 ms |
+| First picker, menu made at the start | 1555 ms | 1561 ms | 1503 to 1694 ms |
+| Picker, menu made on the first tap (kept) | 1537 ms | 1547 ms | 1508 to 1608 ms |
+
+Unchanged within the noise of about 20 ms. With 20 more starts each, the first picker was 14 ms slower than
+the light bulb on average, also within the noise. All are above the 1.5 s target, and above the 1513 ms
+measured for E3 earlier today; the reason is not known.
+
+Compare builds only within one copy of the app. Two copies with different ids differed by 80 to 130 ms,
+whichever build was in them.

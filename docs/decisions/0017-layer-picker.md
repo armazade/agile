@@ -9,5 +9,7 @@
   not loaded at the start, so opening the menu counts the rides to find out. It also tries again after a failure.
 - The picture of Explored is the one of Map with a second one on top, dimmed and lit in the same
   colours as `MapLibreSource` uses. Change them together.
+- The menu is made on the first tap, not at the start. Making it at the start seemed to cost about 15 ms of
+  cold start, which is within the noise, but avoiding it takes two lines.
 - The open menu is part of `MapScreenState`, because the notification of a ride can open the rides
   while the menu is open, and it would stay on top of them.

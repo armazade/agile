@@ -18,6 +18,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,15 +42,20 @@ enum class MapLayer(@param:StringRes val label: Int) {
  */
 @Composable
 fun LayerPicker(shown: MapLayer, problem: String?, open: Boolean, onOpen: () -> Unit, onPick: (MapLayer) -> Unit, onClose: () -> Unit) {
+    // The menu is only made once it is needed, so the start of the app does not pay for it.
+    var used by remember { mutableStateOf(false) }
     Box { // the menu opens next to this
         SmallFloatingActionButton(
-            onClick = onOpen,
+            onClick = {
+                used = true
+                onOpen()
+            },
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         ) {
             Icon(painterResource(R.drawable.ic_layers), stringResource(R.string.choose_layer))
         }
-        DropdownMenu(open, onClose, shape = MaterialTheme.shapes.large) {
+        if (used) DropdownMenu(open, onClose, shape = MaterialTheme.shapes.large) {
             Row(Modifier.padding(horizontal = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (layer in MapLayer.entries) {
                     val enabled = layer != MapLayer.EXPLORED || problem == null
