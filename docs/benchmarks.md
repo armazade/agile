@@ -284,3 +284,29 @@ id: 200 rides of one hour, already matched, together 54% of Berlin. Measured wit
 | Measuring all 200 rides for the longest one, once per ride, one run | about 8 s |
 
 The distances are remembered after that. Cold start was not measured again.
+
+## 2027-01-01, B2 categories on the map, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off, with location permission. Data: berlin-261226.
+
+Panning, 12 swipes of 350 ms from zoom 13, time between frames as shown on the screen, two runs each:
+
+| Map | Median | p99 | Frames over 34 ms |
+|---|---|---|---|
+| Plain | 8.3, 8.3 ms | 16.7, 8.3 ms | 3 and 1 of about 690 |
+| With 4,773 restaurants | 8.3, 8.3 ms | 16.7, 8.4 ms | 2 and 0 of about 680 |
+
+Reading all 4,773 restaurants from `search.db`, with opening the index, one run: 69 ms. District of a tapped
+place, two taps: 5 and 15 ms.
+
+Cold start, process start to map fully rendered, builds in turns, 5 starts after each install and a warm-up.
+The phone was warm (thermal status 1) throughout and slowed down to about 2.1 s near the end:
+
+| Build | Before the slowdown | All 20 starts |
+|---|---|---|
+| E4 | median 1532, mean 1532 ms (15 starts) | median 1531, mean 1563 ms |
+| B2 | median 1525, mean 1520 ms (10 starts) | median 1538, mean 1654 ms |
+
+Unchanged within the noise, still above the 1.5 s target. The cut was made after seeing the numbers: the last
+two blocks, one of each build, have starts of up to 2.3 s. A first version of B2 was 12 ms (median) to 23 ms
+(mean) slower, 16 starts each; its longer icon rule also applied to stations, which are on the first screen.
