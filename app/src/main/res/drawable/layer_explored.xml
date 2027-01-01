@@ -1,0 +1,7 @@
+<!-- Goes on top of layer_map: dims it and lights up some of its streets, as MapLibreSource does with the map. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+    <path android:fillColor="#661E293B" android:pathData="M0,0 H72 V72 H0 Z" />
+    <path android:strokeColor="#FFD14A" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M-4,38 L42.9,40.3 L43.6,19.5 L76,26 M16,39 L14,76" />
+</vector>

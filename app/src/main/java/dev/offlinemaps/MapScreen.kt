@@ -28,7 +28,6 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -120,12 +119,14 @@ fun MapScreen(
     }
 
     val settings = remember { activity.getSharedPreferences("map", MODE_PRIVATE) }
-    var litUp by remember { mutableStateOf(settings.getBoolean("lit", true)) }
+    var litUp by remember { mutableStateOf(settings.getBoolean("lit", false)) }
     var rendered by remember { mutableStateOf(false) }
     val explored by explorer.explored.collectAsState()
     // Waits for the map, so that it is not on screen later. While the rides are open, they do this.
-    LaunchedEffect(rendered, litUp, recording, ui.showingRides) {
-        if (rendered && litUp && !ui.showingRides) explorer.refresh()
+    // The layer menu needs it too, to know whether the explored streets can be shown.
+    val needed = litUp || ui.choosingLayer
+    LaunchedEffect(rendered, needed, recording, ui.showingRides) {
+        if (rendered && needed && !ui.showingRides) explorer.refresh()
     }
     val lit = when (val e = explored) {
         null -> emptyList() // dim from the start, so the map does not go dark later
@@ -260,16 +261,22 @@ fun MapScreen(
                         Text(stringResource(label))
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (lit != null) SmallFloatingActionButton(
-                            onClick = {
-                                litUp = !litUp
-                                settings.edit().putBoolean("lit", litUp).apply()
+                        LayerPicker(
+                            shown = if (litUp && lit != null) MapLayer.EXPLORED else MapLayer.MAP,
+                            problem = (explored as? Explored.Failed)?.reason,
+                            open = ui.choosingLayer,
+                            onOpen = {
+                                ui.openLayers()
+                                // Opening the menu only starts this by itself while the normal map is chosen.
+                                if (litUp && lit == null) scope.launch { explorer.refresh() }
                             },
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            contentColor = if (litUp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        ) {
-                            Icon(painterResource(R.drawable.ic_lit), stringResource(if (litUp) R.string.light_off else R.string.light_up))
-                        }
+                            onPick = {
+                                litUp = it == MapLayer.EXPLORED
+                                settings.edit().putBoolean("lit", litUp).apply()
+                                ui.closeLayers()
+                            },
+                            onClose = ui::closeLayers,
+                        )
                         FloatingActionButton(
                             onClick = {
                                 followOnceAllowed = true

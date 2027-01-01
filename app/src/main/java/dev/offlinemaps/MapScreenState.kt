@@ -24,6 +24,10 @@ class MapScreenState {
     var openRide by mutableStateOf<Long?>(null)
         private set
 
+    /** Whether the menu with the map layers is open. */
+    var choosingLayer by mutableStateOf(false)
+        private set
+
     /** The search result being shown. Stays while a route to it is shown. */
     var place by mutableStateOf<Place?>(null)
         private set
@@ -60,8 +64,18 @@ class MapScreenState {
         searching = false
     }
 
+    fun openLayers() {
+        choosingLayer = true
+    }
+
+    fun closeLayers() {
+        choosingLayer = false
+    }
+
+    /** Also called from outside the app, by the notification of a ride, so anything may be open. */
     fun openRides() {
         searching = false
+        choosingLayer = false
         showingRides = true
     }
 

@@ -1,0 +1,10 @@
+<!-- A made-up piece of city in the colours of the map style. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="72dp" android:height="72dp" android:viewportWidth="72" android:viewportHeight="72">
+    <path android:fillColor="#F8F4F0" android:pathData="M0,0 H72 V72 H0 Z" />
+    <path android:fillColor="#D8E8C8" android:pathData="M44,0 H72 V25 L44,19 Z" />
+    <path android:strokeColor="#A0C8F0" android:strokeWidth="10" android:pathData="M-4,62 C16,48 30,74 48,60 S66,50 78,54" />
+    <path android:strokeColor="#CFCDCA" android:strokeWidth="6" android:pathData="M-4,10 L76,26 M-4,38 L76,42 M18,-4 L14,76 M44,-4 L42,76" />
+    <path android:strokeColor="#FFF" android:strokeWidth="4" android:pathData="M-4,10 L76,26 M18,-4 L14,76 M44,-4 L42,76" />
+    <path android:strokeColor="#FFEEAA" android:strokeWidth="4" android:pathData="M-4,38 L76,42" />
+</vector>

@@ -3,7 +3,8 @@
 - One half-transparent dark layer covers the map below its labels, and the ridden streets are drawn on
   top of it, below the route. Rejected: a second, dark style, which would have to be kept in step
   with the first and loaded again on every switch. 40% dark, because at 55% street names were hard to read.
-- On by default, with a button on the map that is remembered. Without `streets.db` the map stays normal.
+- On by default, with a button on the map that is remembered (both changed in `0017-layer-picker.md`).
+  Without `streets.db` the map stays normal.
 - Only what counts as explored is lit, so map and percentage always agree. So a half-ridden street stays
   dark, and of two carriageways or a road with a bike path only the line that counts lights up,
   even if the other one was ridden.

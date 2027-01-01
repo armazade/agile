@@ -160,4 +160,13 @@ class MapScreenStateTest {
         assertNull(r.pin)
         assertFalse(r.canGoBack)
     }
+
+    @Test fun `opening the rides closes the layer menu, which would stay on top of them`() {
+        val s = MapScreenState().apply { openLayers() }
+        s.openRides()
+        assertFalse(s.choosingLayer)
+        s.openLayers()
+        s.openRide(1)
+        assertFalse(s.choosingLayer)
+    }
 }
