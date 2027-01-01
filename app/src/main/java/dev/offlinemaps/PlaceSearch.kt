@@ -3,8 +3,16 @@ package dev.offlinemaps
 /**
  * [kind] is "street", "square", "address", or the OpenStreetMap value such as "fast_food".
  * [name] is empty for useful things that have none, such as most public toilets.
+ * [category] is null if the place belongs to none.
  */
-data class Place(val name: String, val kind: String, val district: String, val postcode: String, val point: GeoPoint) {
+data class Place(
+    val name: String,
+    val kind: String,
+    val district: String,
+    val postcode: String,
+    val point: GeoPoint,
+    val category: Category? = null,
+) {
     /** For example "Fast food". */
     val kindLabel get() = when (kind) {
         "atm" -> "ATM"
@@ -42,4 +50,13 @@ interface PlaceSearch {
 
     /** The places of a category that are closest to [near], closest first. Safe to call from the main thread. */
     suspend fun nearby(offer: CategoryOffer, near: GeoPoint): SearchResult
+
+    /** Like [nearby], but without a limit: thousands of places for some categories. */
+    suspend fun all(offer: CategoryOffer, near: GeoPoint): SearchResult
+
+    /**
+     * Fills in the district, postcode and category of a place tapped on the map. What is not known
+     * stays as it is. Safe to call from the main thread.
+     */
+    suspend fun complete(place: Place): Place
 }

@@ -14,5 +14,5 @@ fetch_zip "https://github.com/openmaptiles/fonts/releases/download/v$GLYPHS_VERS
 
 rm -rf "$STYLE"; mkdir -p "$STYLE"
 cp "$BRIGHT"/sprite*.json "$BRIGHT"/sprite*.png "$STYLE/"
-python3 -I "$ROOT/scripts/build-style.py" "$BRIGHT/style-local.json" "$BRIGHT/sprite.json" "$GLYPHS" "$STYLE"
+(cd "$ROOT" && cargo run -q -p cli -- categories) | python3 -I "$ROOT/scripts/build-style.py" "$BRIGHT/style-local.json" "$BRIGHT/sprite.json" "$GLYPHS" "$STYLE"
 du -sh "$STYLE"

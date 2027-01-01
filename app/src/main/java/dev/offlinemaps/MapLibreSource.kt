@@ -3,6 +3,7 @@ package dev.offlinemaps
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.RectF
 import android.location.Location
 import android.os.Process
 import android.os.SystemClock
@@ -29,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -52,14 +54,20 @@ import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.BackgroundLayer
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM
 import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
 import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
 import org.maplibre.android.style.layers.Property.NONE
+import org.maplibre.android.style.layers.Property.TEXT_ANCHOR_TOP
 import org.maplibre.android.style.layers.Property.VISIBLE
 import org.maplibre.android.style.layers.PropertyFactory.backgroundColor
 import org.maplibre.android.style.layers.PropertyFactory.backgroundOpacity
+import org.maplibre.android.style.layers.PropertyFactory.circleColor
+import org.maplibre.android.style.layers.PropertyFactory.circleRadius
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
+import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
@@ -68,8 +76,21 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textAnchor
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
+import org.maplibre.android.style.layers.PropertyFactory.textMaxWidth
+import org.maplibre.android.style.layers.PropertyFactory.textOffset
+import org.maplibre.android.style.layers.PropertyFactory.textOptional
+import org.maplibre.android.style.layers.PropertyFactory.textSize
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -98,10 +119,12 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         route: Route?,
         lines: List<MapLine>,
         lit: List<List<GeoPoint>>?,
+        places: PlacesOnMap?,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
+        onPlace: (Place) -> Unit,
         onError: (String) -> Unit,
         onRendered: () -> Unit,
         padding: PaddingValues,
@@ -111,6 +134,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val currentOnCenter by rememberUpdatedState(onCenter)
         val currentOnFollowingLost by rememberUpdatedState(onFollowingLost)
         val currentOnLongPress by rememberUpdatedState(onLongPress)
+        val currentOnPlace by rememberUpdatedState(onPlace)
+        val currentPlaces by rememberUpdatedState(places)
         val currentOnError by rememberUpdatedState(onError)
         val currentOnRendered by rememberUpdatedState(onRendered)
         // Latitude, longitude and zoom, kept when Android recreates the app.
@@ -131,6 +156,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                     .foregroundLoadColor(if (lit == null) LAND_COLOR else DIM_LAND_COLOR),
             ).apply {
                 onceRendered(this) { currentOnRendered() }
+                addOnStyleImageMissingListener { id -> addMissingImage(context, this, id) }
                 addOnDidFailLoadingMapListener { currentOnError("The map could not be loaded: $it") }
                 if (missing.isNotEmpty()) return@apply
                 getMapAsync { map ->
@@ -149,6 +175,9 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         currentOnLongPress(GeoPoint(point.latitude, point.longitude))
                         true
+                    }
+                    map.addOnMapClickListener { point ->
+                        map.tap(point, view = this, currentPlaces) { currentOnPlace(it) }
                     }
                     map.setStyle(Style.Builder().fromJson(loadStyle())) { style ->
                         prepareRoute(context, style) // before the dot, so the dot is drawn on top
@@ -193,6 +222,14 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             if (line != null) ready?.fit(line, fitPadding())
         }
         LaunchedEffect(ready, lit) { ready?.showLit(lit) }
+        var moved by remember { mutableStateOf<PlacesOnMap?>(null) }
+        LaunchedEffect(ready, places) {
+            val map = ready ?: return@LaunchedEffect
+            map.showPlaces(context, places)
+            if (places == null || places === moved) return@LaunchedEffect // shown again after a route
+            moved = places
+            map.moveTo(places, fitPadding())
+        }
         LaunchedEffect(ready, lines) { ready?.showLines(lines) }
         LaunchedEffect(ready, lines.firstOrNull()?.parts) {
             val all = lines.firstOrNull()?.parts?.flatten().orEmpty()
@@ -272,6 +309,117 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         show(LIT, withContext(Dispatchers.Default) { MultiLineString.fromLineStrings(lit.map { it.toLineString() }) })
     }
 
+    /** Makes the small icons of the categories when the map first needs one, so the start does not pay for them. */
+    private fun addMissingImage(context: Context, view: MapView, id: String) {
+        val category = Category.entries.find { id == SMALL_ICON + it.name.lowercase() }
+        if (category == null) Log.w(TAG, "missing icon: $id")
+        else view.getMapAsync { it.style?.addImage(id, category.marker(context, SMALL_MARKER)) }
+    }
+
+    /** Marks [shown] and hides the places that are part of the map, or the reverse if it is null. */
+    private suspend fun MapLibreMap.showPlaces(context: Context, shown: PlacesOnMap?) {
+        val style = style ?: return
+        if (shown == null && style.getSource(PLACES) == null) return
+        for (layer in style.layers) if (layer.id.startsWith(MAP_PLACES)) layer.setProperties(visibility(if (shown == null) VISIBLE else NONE))
+        if (style.getSource(PLACES) == null) preparePlaces(style)
+        val source = style.getSourceAs<GeoJsonSource>(PLACES) ?: return
+        if (shown == null) {
+            source.setGeoJson(FeatureCollection.fromFeatures(emptyList()))
+            return
+        }
+        val features = withContext(Dispatchers.Default) {
+            FeatureCollection.fromFeatures(shown.places.mapIndexed { i, place ->
+                Feature.fromGeometry(Point.fromLngLat(place.point.lon, place.point.lat)).apply {
+                    addStringProperty("name", place.name)
+                    addNumberProperty(INDEX, i)
+                }
+            })
+        }
+        val icon = BIG_ICON + shown.category.name.lowercase()
+        if (style.getImage(icon) == null) style.addImage(icon, shown.category.marker(context, BIG_MARKER))
+        style.getLayer(PLACES)?.setProperties(iconImage(icon))
+        style.getLayer(GROUPS)?.setProperties(circleColor(shown.category.look.color))
+        source.setGeoJson(features)
+    }
+
+    private fun preparePlaces(style: Style) {
+        val grouping = GeoJsonOptions().withCluster(true).withClusterRadius(GROUP_RADIUS).withClusterMaxZoom(GROUP_MAX_ZOOM)
+        style.addSource(GeoJsonSource(PLACES, grouping))
+        val isGroup = Expression.has(COUNT)
+        val count = Expression.get(COUNT)
+        style.addLayerBelow(
+            SymbolLayer(PLACES, PLACES).withFilter(Expression.not(isGroup)).withProperties(
+                iconAllowOverlap(true), textField(Expression.get("name")), textFont(arrayOf("Noto Sans Regular")), textSize(12f),
+                textAnchor(TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.2f)), textMaxWidth(9f), textOptional(true),
+                textColor(LABEL_COLOR), textHaloColor(Color.WHITE), textHaloWidth(1.5f),
+            ),
+            PIN,
+        )
+        style.addLayerBelow(
+            CircleLayer(GROUPS, PLACES).withFilter(isGroup).withProperties(
+                circleRadius(Expression.step(count, Expression.literal(16f), stop(50, 20f), stop(500, 25f))),
+                circleStrokeColor(Color.WHITE), circleStrokeWidth(2f),
+            ),
+            PIN,
+        )
+        style.addLayerBelow(
+            SymbolLayer(GROUP_COUNTS, PLACES).withFilter(isGroup).withProperties(
+                textField(Expression.toString(count)), textFont(arrayOf("Noto Sans Bold")), textSize(13f),
+                textColor(Color.WHITE), textAllowOverlap(true), textIgnorePlacement(true),
+            ),
+            PIN,
+        )
+    }
+
+    private fun MapLibreMap.moveTo(shown: PlacesOnMap, padding: IntArray) {
+        val points = shown.places.map { it.point }
+        val visible = projection.visibleRegion.latLngBounds
+        val center = cameraPosition.target ?: return
+        when {
+            points.isEmpty() -> Unit
+            shown.fit && points.size > 1 -> fit(points.toLineString(), padding)
+            shown.fit -> moveTo(points.single())
+            points.none { visible.contains(LatLng(it.lat, it.lon)) } ->
+                fit(listOf(GeoPoint(center.latitude, center.longitude), points.first()).toLineString(), padding)
+        }
+    }
+
+    /** Calls [onPlace] with the place at [point], or zooms in on a group. Returns whether there was either. */
+    private fun MapLibreMap.tap(point: LatLng, view: MapView, shown: PlacesOnMap?, onPlace: (Place) -> Unit): Boolean {
+        val style = style ?: return false
+        val at = projection.toScreenLocation(point)
+        val reach = TAP_REACH * view.resources.displayMetrics.density
+        val layers = style.layers.filter { it.id == PLACES || it.id == GROUPS || it is SymbolLayer && it.sourceLayer == "poi" }
+        // A label can be far from its place, so this does not ask how far that is, only which is closest.
+        val feature = queryRenderedFeatures(RectF(at.x - reach, at.y - reach, at.x + reach, at.y + reach), *layers.map { it.id }.toTypedArray())
+            .filter { it.geometry() is Point }
+            .minByOrNull {
+                val screen = projection.toScreenLocation((it.geometry() as Point).toLatLng())
+                hypot(screen.x - at.x, screen.y - at.y)
+            } ?: return false
+        val target = feature.geometry() as Point
+        when {
+            feature.hasProperty(COUNT) -> {
+                val zoom = style.getSourceAs<GeoJsonSource>(PLACES)?.getClusterExpansionZoom(feature) ?: return false
+                locationComponent.cameraMode = CameraMode.NONE // or the next position would pull the camera back
+                animateCamera(CameraUpdateFactory.newLatLngZoom(target.toLatLng(), zoom.toDouble()), 500)
+            }
+            feature.hasProperty(INDEX) -> onPlace(shown?.places?.getOrNull(feature.getNumberProperty(INDEX).toInt()) ?: return false)
+            else -> onPlace(feature.toPlace(target))
+        }
+        return true
+    }
+
+    /** A place from the map tiles. */
+    private fun Feature.toPlace(at: Point): Place {
+        fun text(key: String) = if (hasNonNullValueForProperty(key)) getStringProperty(key) else ""
+        // Here the subclass is the religion or the sport.
+        val general = text("class").takeIf { it == "place_of_worship" || it == "pitch" }
+        return Place(text("name"), general ?: text("subclass").ifEmpty { text("class") }, "", "", GeoPoint(at.latitude(), at.longitude()))
+    }
+
+    private fun Point.toLatLng() = LatLng(latitude(), longitude())
+
     private fun List<GeoPoint>.toLineString() = LineString.fromLngLats(map { Point.fromLngLat(it.lon, it.lat) })
 
     private fun MapLibreMap.moveTo(point: GeoPoint) {
@@ -335,7 +483,6 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 onRendered()
             }
         }
-        view.addOnStyleImageMissingListener { Log.w(TAG, "missing icon: $it") }
     }
 
     private fun Region.bounds() = LatLngBounds.from(northEast.lat, northEast.lon, southWest.lat, southWest.lon)
@@ -354,6 +501,20 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val ROUTE_CASING = "route-casing"
         const val DIM = "dim"
         const val LIT = "lit"
+        const val PLACES = "places"
+        const val GROUPS = "place-groups"
+        const val GROUP_COUNTS = "place-group-counts"
+        const val MAP_PLACES = "poi-level" // the style's own layers; stations are not among them
+        const val INDEX = "index" // property of our places
+        const val COUNT = "point_count" // property MapLibre gives to a group
+        const val GROUP_RADIUS = 44 // dp
+        const val GROUP_MAX_ZOOM = 15
+        const val SMALL_ICON = "category-" // the names in the style, see build-style.py
+        const val BIG_ICON = "big-category-"
+        const val SMALL_MARKER = 17f // dp
+        const val BIG_MARKER = 28f
+        const val TAP_REACH = 16f // dp
+        val LABEL_COLOR = Color.rgb(0x1f, 0x29, 0x37)
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
         val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background

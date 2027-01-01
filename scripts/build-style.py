@@ -1,6 +1,7 @@
 """Turns OSM Bright into our offline style and copies the glyphs it needs.
 
-Usage: build-style.py <style.json> <sprite.json> <glyph dir> <output dir>
+Usage: build-style.py <style.json> <sprite.json> <glyph dir> <output dir> < categories
+The categories are what `cli categories` prints: a name and its OSM types per line.
 The app fills in {DATA_DIR} and {REGION} when it loads the style.
 """
 import json
@@ -34,6 +35,12 @@ poi_icon = ["match", ["get", "class"], own_icon, ["concat", ["get", "class"], "_
 for poi_class, icon in aliases.items():
     poi_icon += [poi_class, f"{icon}_11"]
 poi_icon.append("circle_11")
+# The places of our categories get the same icons as in the search. The app draws them.
+category_icon = ["match", ["get", "subclass"]]
+for name, *kinds in map(str.split, sys.stdin):
+    category_icon += [kinds, f"category-{name}"]
+assert len(category_icon) > 2, "no categories on standard input"
+poi_icon = [*category_icon, poi_icon]
 
 fonts = set()
 for layer in style["layers"]:

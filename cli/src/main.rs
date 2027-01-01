@@ -22,6 +22,7 @@ const USAGE: &str = "usage:
   cli build-streets [--region NAME]
   cli search QUERY [--near LAT,LON] [--region NAME]
   cli nearby CATEGORY [--near LAT,LON] [--region NAME]
+  cli categories
   cli bench [--region NAME]";
 
 const RESULTS: usize = 10;
@@ -49,6 +50,10 @@ fn run(mut args: Vec<String>) -> Result<(), Box<dyn Error>> {
         ["build-streets"] => streets::build_streets(&region),
         ["search", query] => search(&region, query, near),
         ["nearby", query] => nearby(&region, query, near),
+        ["categories"] => {
+            categories();
+            Ok(())
+        }
         ["bench"] => bench(&region),
         _ => Err(USAGE.into()),
     }
@@ -97,6 +102,21 @@ fn nearby(region: &Region, query: &str, near: (f64, f64)) -> Result<(), Box<dyn 
     print_places(&places);
     println!("{} results in {elapsed:.1?}", places.len());
     Ok(())
+}
+
+/// Lists each category with its OSM types, such as "fast_food fast_food". Read by `build-style.py`.
+/// The names are those of the app's categories in lower case.
+fn categories() {
+    for category in Category::ALL {
+        let mut name = String::new();
+        for c in format!("{category:?}").chars() {
+            if c.is_uppercase() && !name.is_empty() {
+                name.push('_');
+            }
+            name.extend(c.to_lowercase());
+        }
+        println!("{name} {}", category.kinds().join(" "));
+    }
 }
 
 fn describe(offer: &CategoryOffer) -> String {

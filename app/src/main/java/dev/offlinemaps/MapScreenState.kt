@@ -7,7 +7,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
 
 /**
- * What the map screen shows: the search, the rides, the picked place, the destination with its route, and
+ * What the map screen shows: the search, the rides, the chosen category, the picked place, the destination with its route, and
  * whether the camera follows the phone. Every change goes through a method here, so the rules
  * between them are in one place. Nothing in here needs a phone, so it is tested on the laptop.
  */
@@ -28,7 +28,11 @@ class MapScreenState {
     var choosingLayer by mutableStateOf(false)
         private set
 
-    /** The search result being shown. Stays while a route to it is shown. */
+    /** The category whose places are on the map. Stays while one of them is picked. */
+    var category by mutableStateOf<CategoryOffer?>(null)
+        private set
+
+    /** The place being shown, from the search or the map. Stays while a route to it is shown. */
     var place by mutableStateOf<Place?>(null)
         private set
 
@@ -54,7 +58,7 @@ class MapScreenState {
 
     /** A destination is set and its route is not there yet. */
     val waiting get() = destination != null && result == null
-    val canGoBack get() = searching || showingRides || destination != null || place != null
+    val canGoBack get() = searching || showingRides || destination != null || place != null || category != null
 
     fun openSearch() {
         searching = true
@@ -95,12 +99,30 @@ class MapScreenState {
         openRide = null
     }
 
-    /** Shows a search result in place of whatever was shown. The caller moves the map there. */
-    fun show(found: Place) {
+    /**
+     * Shows a search result in place of whatever was shown. The caller moves the map there.
+     * [of] is the category it was listed under, which stays on the map.
+     */
+    fun show(found: Place, of: CategoryOffer? = null) {
         searching = false
         routeTo(null)
         following = false
         place = found
+        category = of
+    }
+
+    /** Shows all places of a category in place of whatever was shown. */
+    fun showCategory(offer: CategoryOffer) {
+        searching = false
+        routeTo(null)
+        following = false
+        place = null
+        category = offer
+    }
+
+    /** A place on the map was tapped. Ignored while there is a route, which a stray tap must not close. */
+    fun tapped(found: Place) {
+        if (destination == null) place = found
     }
 
     /** A long-press routes to that point and forgets the picked place. */
@@ -128,17 +150,19 @@ class MapScreenState {
 
     fun clear() {
         place = null
+        category = null
         routeTo(null)
     }
 
-    /** One step back: out of the search, the ride or the rides, then off the route, then off the place. */
+    /** One step back: out of the search, the ride or the rides, then off the route, the place and the category. */
     fun back() {
         when {
             searching -> searching = false
             openRide != null -> closeRide()
             showingRides -> closeRides()
             destination != null -> routeTo(null)
-            else -> place = null
+            place != null -> place = null
+            else -> category = null
         }
     }
 
@@ -178,10 +202,11 @@ class MapScreenState {
                     s.searching,
                     s.following,
                     s.mode,
-                    s.place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon) },
+                    s.place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon, category) },
                     s.destination?.run { doubleArrayOf(lat, lon) },
                     s.showingRides,
                     s.openRide,
+                    s.category?.run { arrayListOf(category, area) },
                 )
             },
             restore = { saved ->
@@ -190,11 +215,13 @@ class MapScreenState {
                     following = saved[1] as Boolean
                     mode = saved[2] as TravelMode
                     place = (saved[3] as List<*>?)?.let {
-                        Place(it[0] as String, it[1] as String, it[2] as String, it[3] as String, GeoPoint(it[4] as Double, it[5] as Double))
+                        val point = GeoPoint(it[4] as Double, it[5] as Double)
+                        Place(it[0] as String, it[1] as String, it[2] as String, it[3] as String, point, it[6] as Category?)
                     }
                     destination = (saved[4] as DoubleArray?)?.let { GeoPoint(it[0], it[1]) }
                     showingRides = saved[5] as Boolean
                     openRide = saved[6] as Long?
+                    category = (saved[7] as List<*>?)?.let { CategoryOffer(it[0] as Category, it[1] as String?) }
                 }
             },
         )

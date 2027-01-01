@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rusqlite::{Connection, OpenFlags, Result, Row, named_params, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Result, Row, named_params, params};
 
 use crate::category;
 use crate::normalize::is_letter;
@@ -53,6 +53,24 @@ const FIND_NEARBY: &str = "
         LIMIT :limit
     ) AS nearest JOIN place p ON p.id = nearest.id
     ORDER BY nearest.distance, p.id";
+
+/// The nearest place with this name, or else the nearest one of all. The inner query needs only the
+/// index `place_kind`. Streets are left out, because their one position says little about them.
+const FIND_AREA: &str = "
+    SELECT p.district, p.postcode
+    FROM (
+        SELECT id FROM place INDEXED BY place_kind
+        WHERE lat BETWEEN :lat - :reach AND :lat + :reach
+            AND lon BETWEEN :lon - 2 * :reach AND :lon + 2 * :reach
+            AND kind NOT IN ('street', 'square', 'locality')
+    ) AS close JOIN place p ON p.id = close.id
+    ORDER BY p.norm = :norm DESC,
+        (p.lat - :lat) * (p.lat - :lat) + (p.lon - :lon) * (p.lon - :lon) * :lon_scale
+    LIMIT 1";
+
+/// How far [`FIND_AREA`] looks, in degrees of latitude: about 350 m. The index keeps only one of
+/// several places with the same name within 300 m.
+const AREA_REACH: f64 = 0.0032;
 
 /// A search index opened for reading.
 pub struct SearchIndex {
@@ -159,6 +177,30 @@ impl SearchIndex {
                 |row| read_place(row, 0),
             )?
             .collect()
+    }
+
+    /// Fills in the district and postcode of a place that comes from somewhere else, such as the
+    /// map tiles. They stay as they are if the index has nothing close by.
+    pub fn complete(&self, mut place: Place) -> Result<Place> {
+        let near = Near::new((place.lat, place.lon));
+        let area = self
+            .db
+            .prepare_cached(FIND_AREA)?
+            .query_row(
+                named_params! {
+                    ":norm": normalize(&place.name),
+                    ":lat": near.lat,
+                    ":lon": near.lon,
+                    ":lon_scale": near.lon_scale,
+                    ":reach": AREA_REACH,
+                },
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((district, postcode)) = area {
+            (place.district, place.postcode) = (district, postcode);
+        }
+        Ok(place)
     }
 
     /// `with_addresses` keeps only streets that have house numbers.
@@ -537,6 +579,36 @@ mod tests {
         assert_eq!(nearby("toilets", 10), [""]);
         assert!(names(&index, "toilets").is_empty());
         assert_eq!(names(&index, "coffee"), ["Coffee Street, Mitte"]);
+    }
+
+    #[test]
+    fn district_of_a_place_from_the_map() {
+        let index = index(
+            &[
+                ("Anna", "cafe", "Mitte", 0.3),
+                ("Bert", "bar", "Wedding", 0.1),
+                ("Torstraße", "street", "Pankow", 0.0),
+            ],
+            &[],
+        );
+        let district = |name: &str, km: f64| {
+            let place = Place {
+                name: name.into(),
+                kind: "pub".into(),
+                district: String::new(),
+                postcode: String::new(),
+                lat: CENTRE.0 + km / 111.0,
+                lon: CENTRE.1,
+            };
+            let found = index.complete(place.clone()).unwrap();
+            assert_eq!((&found.name, found.lat), (&place.name, place.lat));
+            found.district
+        };
+        // The same name counts more than the distance.
+        assert_eq!(district("ANNA", 0.0), "Mitte");
+        assert_eq!(district("Unknown", 0.0), "Wedding");
+        assert_eq!(district("", 0.0), "Wedding");
+        assert_eq!(district("Anna", 5.0), "");
     }
 
     #[test]

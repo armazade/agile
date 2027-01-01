@@ -118,6 +118,23 @@ fun MapScreen(
         if (ended != null && withContext(Dispatchers.IO) { rides.finished().any { it.startMs == ended } }) ui.openRide(ended)
     }
 
+    // All places of the chosen category, together with the choice they are the answer for.
+    val answer by produceState<Pair<CategoryOffer, SearchResult>?>(null, ui.category) {
+        value = ui.category?.let { it to search.all(it, center) }
+    }
+    val found = answer?.takeIf { it.first == ui.category }?.second
+    val places = remember(found) {
+        val offer = answer?.first
+        if (offer == null || found !is SearchResult.Found) null
+        else PlacesOnMap(offer.category, found.places, fit = offer.area != null)
+    }
+    val placesShown = places.takeIf { ui.destination == null } // or they would hide the route
+    val categoryProblem = when {
+        found is SearchResult.Failed -> stringResource(R.string.search_failed, found.reason)
+        places?.places?.isEmpty() == true -> stringResource(R.string.nothing_found)
+        else -> null
+    }
+
     val settings = remember { activity.getSharedPreferences("map", MODE_PRIVATE) }
     var litUp by remember { mutableStateOf(settings.getBoolean("lit", false)) }
     var rendered by remember { mutableStateOf(false) }
@@ -210,7 +227,9 @@ fun MapScreen(
             pin = ui.pin,
             route = ui.route,
             lines = emptyList(),
-            lit = lit.takeIf { litUp },
+            // While a category is shown, all of the map is dim, also the explored streets.
+            lit = if (placesShown != null) emptyList() else lit.takeIf { litUp },
+            places = placesShown,
             moves = remember { moves.receiveAsFlow() },
             onCenter = { center = it },
             onFollowingLost = ui::stopFollowing,
@@ -218,6 +237,7 @@ fun MapScreen(
                 ui.longPress(it)
                 askForPosition()
             },
+            onPlace = { scope.launch { ui.tapped(search.complete(it)) } },
             onError = { error = it },
             onRendered = { rendered = true },
             padding = PaddingValues(
@@ -230,10 +250,11 @@ fun MapScreen(
         )
         Box(Modifier.fillMaxSize().padding(bars)) {
             // While a route is waiting for the position, the panel says so.
-            val message = error ?: locationProblem.takeIf { ui.following && permitted && state.enabled && !ui.waiting }
+            val message = error ?: categoryProblem ?: locationProblem.takeIf { ui.following && permitted && state.enabled && !ui.waiting }
             Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SearchBar(
-                    ui.place?.title,
+                    ui.place?.title ?: ui.category?.label(),
+                    if (ui.place != null) ui.place?.category else ui.category?.category,
                     onOpen = ui::openSearch,
                     onClear = ui::clear,
                     Modifier,
@@ -315,12 +336,16 @@ fun MapScreen(
             }
         }
         if (ui.searching) {
-            val show = { found: Place ->
-                ui.show(found)
+            val show = { found: Place, of: CategoryOffer? ->
+                ui.show(found, of)
                 moves.trySend(found.point)
                 Unit
             }
-            SearchPanel(search, center, ui.place?.name.orEmpty(), onPlace = show, onClose = ui::closeSearch)
+            val listed = ui.category.takeIf { ui.place == null }
+            SearchPanel(
+                search, center, ui.place?.name ?: listed?.label().orEmpty(), listed,
+                onPlace = show, onCategory = ui::showCategory, onClose = ui::closeSearch,
+            )
         }
         if (ui.showingRides) RidesPanel(
             rides, explorer, region, gps,

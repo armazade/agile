@@ -1,6 +1,5 @@
 package dev.offlinemaps
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,7 +40,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,42 +51,24 @@ import androidx.compose.ui.unit.dp
 
 val SEARCH_BAR_HEIGHT = 56.dp
 
-/** The bar over the map. Shows [placeName], or a hint if there is none. */
+/** The bar over the map. Shows [text], or a hint if there is none, with the icon of [category] if it is about one. */
 @Composable
-fun SearchBar(placeName: String?, onOpen: () -> Unit, onClear: () -> Unit, modifier: Modifier) {
+fun SearchBar(text: String?, category: Category?, onOpen: () -> Unit, onClear: () -> Unit, modifier: Modifier) {
     Surface(onOpen, modifier.fillMaxWidth().height(SEARCH_BAR_HEIGHT), shape = MaterialTheme.shapes.extraLarge, shadowElevation = 4.dp) {
         Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (category != null) CategoryBadge(category, 28.dp)
+            else Icon(painterResource(R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                placeName ?: stringResource(R.string.search_hint),
+                text ?: stringResource(R.string.search_hint),
                 Modifier.weight(1f).padding(horizontal = 12.dp),
-                color = if (placeName == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                color = if (text == null) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyLarge,
             )
-            if (placeName != null) IconButton(onClear) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) }
+            if (text != null) IconButton(onClear) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_search)) }
         }
     }
-}
-
-@get:StringRes
-private val Category.label get() = when (this) {
-    Category.COFFEE -> R.string.category_coffee
-    Category.RESTAURANT -> R.string.category_restaurant
-    Category.FAST_FOOD -> R.string.category_fast_food
-    Category.BAR -> R.string.category_bar
-    Category.SUPERMARKET -> R.string.category_supermarket
-    Category.BAKERY -> R.string.category_bakery
-    Category.PHARMACY -> R.string.category_pharmacy
-    Category.DOCTOR -> R.string.category_doctor
-    Category.CASH -> R.string.category_cash
-    Category.TOILET -> R.string.category_toilet
-    Category.DRINKING_WATER -> R.string.category_drinking_water
-    Category.HOTEL -> R.string.category_hotel
-    Category.PARK -> R.string.category_park
-    Category.CULTURE -> R.string.category_culture
-    Category.BIKE -> R.string.category_bike
 }
 
 private val OfferSaver = Saver<CategoryOffer?, ArrayList<String?>>(
@@ -98,17 +78,25 @@ private val OfferSaver = Saver<CategoryOffer?, ArrayList<String?>>(
 
 /**
  * Covers the screen while the user types. Starts with [text], selected so that typing replaces it.
- * Choosing a category lists its places by distance to [near] until the text is changed.
+ * If it was opened for a category, that is [shown], it lists the places by distance to [near] until the
+ * text is changed. [onPlace] also gets the category the place was listed under.
  */
 @Composable
-fun SearchPanel(search: PlaceSearch, near: GeoPoint, text: String, onPlace: (Place) -> Unit, onClose: () -> Unit) {
+fun SearchPanel(
+    search: PlaceSearch,
+    near: GeoPoint,
+    text: String,
+    shown: CategoryOffer?,
+    onPlace: (Place, CategoryOffer?) -> Unit,
+    onCategory: (CategoryOffer) -> Unit,
+    onClose: () -> Unit,
+) {
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(text, TextRange(0, text.length)))
     }
-    var chosen by rememberSaveable(stateSaver = OfferSaver) { mutableStateOf(null) }
+    var chosen by rememberSaveable(stateSaver = OfferSaver) { mutableStateOf(shown) }
     var result by remember { mutableStateOf<SearchResult?>(null) }
     val focus = remember { FocusRequester() }
-    val focusManager = LocalFocusManager.current
     val list = rememberLazyListState()
 
     fun type(value: TextFieldValue) {
@@ -116,15 +104,8 @@ fun SearchPanel(search: PlaceSearch, near: GeoPoint, text: String, onPlace: (Pla
         query = value
     }
 
-    fun choose(offer: CategoryOffer, label: String) {
-        // Hides the keyboard, which would cover the list. This comes first: when the field loses
-        // focus it reports its old text once more, which would undo the choice.
-        focusManager.clearFocus()
-        query = TextFieldValue(label, TextRange(label.length))
-        chosen = offer
-    }
-
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // The keyboard would cover the list of a category.
+    LaunchedEffect(Unit) { if (chosen == null) focus.requestFocus() }
     // The first search runs even with no text, which opens the index before the first keystroke.
     LaunchedEffect(query.text, chosen) {
         val found = chosen?.let { search.nearby(it, near) } ?: search.search(query.text, near)
@@ -160,43 +141,44 @@ fun SearchPanel(search: PlaceSearch, near: GeoPoint, text: String, onPlace: (Pla
                 is SearchResult.Found ->
                     if (r.places.isEmpty() && r.offers.isEmpty()) Hint(stringResource(R.string.nothing_found))
                     else LazyColumn(state = list) {
-                        items(r.offers) { OfferRow(it, ::choose) }
+                        items(r.offers) { OfferRow(it, onCategory) }
                         items(r.places) { place ->
-                            PlaceRow(place, near.metersTo(place.point).takeIf { chosen != null }) { onPlace(place) }
+                            PlaceRow(place, near.metersTo(place.point).takeIf { chosen != null }) { onPlace(place, chosen) }
                         }
                     }
                 is SearchResult.Failed -> Hint(stringResource(R.string.search_failed, r.reason))
-                null -> if (query.text.isBlank()) CategoryButtons(::choose)
+                null -> if (query.text.isBlank()) CategoryButtons(onCategory)
             }
         }
     }
 }
 
 @Composable
-private fun CategoryButtons(onChoose: (CategoryOffer, String) -> Unit) {
+private fun CategoryButtons(onChoose: (CategoryOffer) -> Unit) {
     FlowRow(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (category in Category.entries) {
-            val label = stringResource(category.label)
-            SuggestionChip({ onChoose(CategoryOffer(category), label) }, { Text(label) })
+            SuggestionChip(
+                { onChoose(CategoryOffer(category)) },
+                { Text(stringResource(category.look.label)) },
+                icon = { CategoryBadge(category, 20.dp) },
+            )
         }
     }
 }
 
 /** For example "Cafés nearby" or "Cafés in Kreuzberg". */
 @Composable
-private fun OfferRow(offer: CategoryOffer, onChoose: (CategoryOffer, String) -> Unit) {
-    val category = stringResource(offer.category.label)
-    val inArea = offer.area?.let { stringResource(R.string.category_in, category, it) }
+private fun OfferRow(offer: CategoryOffer, onChoose: (CategoryOffer) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(offer, inArea ?: category) }.padding(16.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onChoose(offer) }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_search), null, tint = MaterialTheme.colorScheme.primary)
+        CategoryBadge(offer.category, 32.dp)
         Text(
-            inArea ?: stringResource(R.string.category_nearby, category),
+            if (offer.area != null) offer.label() else stringResource(R.string.category_nearby, offer.label()),
             Modifier.padding(start = 12.dp),
             color = MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.bodyLarge,
@@ -207,8 +189,12 @@ private fun OfferRow(offer: CategoryOffer, onChoose: (CategoryOffer, String) -> 
 /** Shows [meters], the distance to the place, unless it is null. */
 @Composable
 private fun PlaceRow(place: Place, meters: Double?, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
-        Column(Modifier.weight(1f)) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CategoryBadge(place.category, 32.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(place.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             PlaceDetails(place)
         }
@@ -226,7 +212,8 @@ private fun PlaceRow(place: Place, meters: Double?, onClick: () -> Unit) {
 fun PlaceDetails(place: Place) {
     val area = "${place.postcode} ${place.district}".trim()
     Text(
-        if (place.name.isEmpty()) area else "${place.kindLabel} · $area", // without a name, the title says the kind
+        // Without a name, the title says the kind. The area may be missing for a place tapped on the map.
+        listOf(if (place.name.isEmpty()) "" else place.kindLabel, area).filter(String::isNotEmpty).joinToString(" · "),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,

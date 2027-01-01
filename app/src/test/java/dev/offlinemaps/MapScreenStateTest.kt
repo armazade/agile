@@ -161,6 +161,44 @@ class MapScreenStateTest {
         assertFalse(r.canGoBack)
     }
 
+    private val cafes = CategoryOffer(Category.COFFEE, "Mitte")
+
+    @Test fun `a category replaces the place and the route, and stays while its places are picked`() {
+        val s = routed(a).apply { openSearch(); follow(); showCategory(cafes) }
+        assertFalse(s.searching)
+        assertFalse(s.following)
+        assertNull(s.pin)
+        s.tapped(cafe)
+        assertEquals(cafe, s.place)
+        s.show(cafe, cafes)
+        assertEquals(cafes, s.category)
+        s.back()
+        assertNull(s.place)
+        assertEquals(cafes, s.category)
+        s.back()
+        assertFalse(s.canGoBack)
+    }
+
+    @Test fun `a place found by name ends the category`() {
+        val s = MapScreenState().apply { showCategory(cafes); show(cafe) }
+        assertNull(s.category)
+    }
+
+    @Test fun `a tap on a place does not close a route`() {
+        val s = routed(a).apply { tapped(cafe) }
+        assertNull(s.place)
+        assertEquals(found.route, s.route)
+    }
+
+    @Test fun `the category survives saving`() {
+        for (offer in listOf(cafes, CategoryOffer(Category.BIKE))) {
+            val s = MapScreenState().apply { showCategory(offer); tapped(cafe.copy(category = Category.COFFEE)) }
+            val restored = MapScreenState.Saver.restore(with(MapScreenState.Saver) { SaverScope { true }.save(s) }!!)!!
+            assertEquals(offer, restored.category)
+            assertEquals(s.place, restored.place)
+        }
+    }
+
     @Test fun `opening the rides closes the layer menu, which would stay on top of them`() {
         val s = MapScreenState().apply { openLayers() }
         s.openRides()

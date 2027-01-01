@@ -10,6 +10,7 @@ import maps.core.CategoryOffer as CoreOffer
 import maps.core.Place as CorePlace
 import maps.core.SearchEngine
 import maps.core.SearchException
+import maps.core.categoryKinds
 
 /** Searches `<region>.db` in [dataDir] with the Rust library in `core/`. Keep one per process: it is never closed. */
 class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
@@ -24,15 +25,30 @@ class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
         SearchEngine.open(index.path).also { Log.i(TAG, "index opened in ${since(start)} ms") }
     }
 
+    /** Which category each kind belongs to. */
+    private val categories by lazy {
+        Category.entries.flatMap { category -> categoryKinds(CoreCategory.valueOf(category.name)).map { it to category } }.toMap()
+    }
+
     // Never log what was typed or chosen.
     override suspend fun search(query: String, near: GeoPoint) = run("${query.length} characters") { engine ->
         val offers = engine.offers(query).map { CategoryOffer(Category.valueOf(it.category.name), it.area) }
         SearchResult.Found(engine.search(query, near.lat, near.lon, MAX_RESULTS).map(::place), offers)
     }
 
-    override suspend fun nearby(offer: CategoryOffer, near: GeoPoint) = run("category") { engine ->
+    override suspend fun nearby(offer: CategoryOffer, near: GeoPoint) = nearest(offer, near, MAX_NEARBY)
+
+    override suspend fun all(offer: CategoryOffer, near: GeoPoint) = nearest(offer, near, UInt.MAX_VALUE)
+
+    override suspend fun complete(place: Place): Place {
+        val core = CorePlace(place.name, place.kind, place.district, place.postcode, place.point.lat, place.point.lon)
+        val result = run("place on the map") { engine -> SearchResult.Found(listOf(place(engine.complete(core)))) }
+        return (result as? SearchResult.Found)?.places?.single() ?: place
+    }
+
+    private suspend fun nearest(offer: CategoryOffer, near: GeoPoint, limit: UInt) = run("category") { engine ->
         val wanted = CoreOffer(CoreCategory.valueOf(offer.category.name), offer.area)
-        SearchResult.Found(engine.nearby(wanted, near.lat, near.lon, MAX_NEARBY).map(::place))
+        SearchResult.Found(engine.nearby(wanted, near.lat, near.lon, limit).map(::place))
     }
 
     private suspend fun run(what: String, ask: (SearchEngine) -> SearchResult.Found): SearchResult = withContext(dispatcher) {
@@ -48,7 +64,7 @@ class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
     }
 
     private fun place(found: CorePlace) =
-        Place(found.name, found.kind, found.district, found.postcode, GeoPoint(found.lat, found.lon))
+        Place(found.name, found.kind, found.district, found.postcode, GeoPoint(found.lat, found.lon), categories[found.kind])
 
     private fun since(start: Long) = "%.1f".format(java.util.Locale.ROOT, (SystemClock.elapsedRealtimeNanos() - start) / 1e6)
 

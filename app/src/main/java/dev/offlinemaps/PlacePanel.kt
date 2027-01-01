@@ -17,12 +17,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** Shows the place the user picked from the search results. */
+/** Shows the place the user picked from the search results or on the map. */
 @Composable
 fun PlacePanel(place: Place, onRoute: () -> Unit, onClose: () -> Unit, modifier: Modifier) {
     Surface(modifier, shape = MaterialTheme.shapes.large, shadowElevation = 4.dp) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
             Row {
+                if (place.category != null) CategoryBadge(place.category, 36.dp, Modifier.padding(top = 12.dp, end = 12.dp))
                 Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 12.dp)) {
                     Text(place.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge)
                     PlaceDetails(place)

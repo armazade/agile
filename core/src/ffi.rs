@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::{CategoryOffer, Place, SearchIndex};
+use crate::{Category, CategoryOffer, Place, SearchIndex};
 
 #[derive(Debug, uniffi::Error)]
 #[uniffi(flat_error)]
@@ -24,6 +24,12 @@ impl From<rusqlite::Error> for SearchError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Database(error)
     }
+}
+
+/// See [`Category::kinds`].
+#[uniffi::export]
+pub fn category_kinds(category: Category) -> Vec<String> {
+    category.kinds().iter().map(|k| k.to_string()).collect()
 }
 
 /// A [`SearchIndex`] that may be called from any thread. Searches run one at a time.
@@ -68,6 +74,11 @@ impl SearchEngine {
         limit: u32,
     ) -> Result<Vec<Place>, SearchError> {
         Ok(self.index().nearby(&offer, (lat, lon), limit as usize)?)
+    }
+
+    /// See [`SearchIndex::complete`].
+    pub fn complete(&self, place: Place) -> Result<Place, SearchError> {
+        Ok(self.index().complete(place)?)
     }
 }
 

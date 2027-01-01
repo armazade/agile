@@ -26,6 +26,12 @@ data class Position(val point: GeoPoint, val accuracy: Float)
 /** A line to draw, in pieces that need not touch. [color] is an Android colour, [width] is in dp. */
 data class MapLine(val parts: List<List<GeoPoint>>, val color: Int, val width: Float)
 
+/**
+ * The [places] of one [category], closest first. If [fit], the map moves to show all of them, otherwise
+ * only if none is in view, and then to the first. Made once per choice: the map moves once for each object.
+ */
+class PlacesOnMap(val category: Category, val places: List<Place>, val fit: Boolean)
+
 /** The map engine. Screens use only this, so the engine can be replaced. */
 interface MapSource {
     /** Credit that the map data and style licences require on screen. */
@@ -37,6 +43,9 @@ interface MapSource {
      * [route] is drawn as a line, and the camera moves to show all of it whenever it changes.
      * [lines] are drawn in order, the last on top. The camera moves to show the first when it changes.
      * Unless [lit] is null, the map is dim except for these lines. They are drawn below the route.
+     * [places] are marked with the icon of their category, and grouped where they are close together. They take
+     * the place of the places that are part of the map. [onPlace] is called when one of either is tapped; those
+     * that are part of the map have no district, postcode or category.
      * [pin] is marked. The camera moves to each point in [moves], which ends the following.
      * [onCenter] gets the map centre at the start and whenever the map comes to rest. [onRendered] is called once, when the
      * map is on screen: work that can wait should start then. [padding] is the part of the edges covered by bars and panels.
@@ -49,10 +58,12 @@ interface MapSource {
         route: Route?,
         lines: List<MapLine>,
         lit: List<List<GeoPoint>>?,
+        places: PlacesOnMap?,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
+        onPlace: (Place) -> Unit,
         onError: (String) -> Unit,
         onRendered: () -> Unit,
         padding: PaddingValues,
