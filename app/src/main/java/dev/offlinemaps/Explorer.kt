@@ -67,6 +67,6 @@ class Explorer(private val rides: RideStore, private val matcher: TrackMatcher, 
         const val TAG = "Explorer"
 
         /** Raise this when `trackOf`, the matching or `Streets.coverage` changes, so that every ride is matched again. */
-        const val RULES = 1
+        const val RULES = 2
     }
 }

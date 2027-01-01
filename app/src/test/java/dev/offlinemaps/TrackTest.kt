@@ -46,6 +46,61 @@ class TrackTest {
         assertEquals(18.0, track.meters, 0.1)
     }
 
+    /** One reading per second, straight on. Each leg is its seconds and its speed in m/s. */
+    private fun ride(vararg legs: Pair<Int, Double>): List<Fix> {
+        var meters = 0.0
+        return legs.flatMap { (seconds, speed) -> List(seconds) { speed } }.mapIndexed { second, speed ->
+            meters += speed
+            fix(second, meters).copy(speed = speed.toFloat())
+        }
+    }
+
+    private val stop = 10 to 0.0
+    private val train = arrayOf(stop, 20 to 8.0, 60 to 20.0, 20 to 8.0, stop)
+
+    @Test fun `a train between two bike parts is left out, from stop to stop`() {
+        val track = trackOf(ride(100 to 5.0, *train, 200 to 5.0))
+        assertEquals(listOf(500.0, 1000.0), track.parts.map { Math.round(it.meters() / 20) * 20.0 })
+        assertEquals(emptyList<Gap>(), track.gaps)
+    }
+
+    @Test fun `a train at the end is left out, also if the recording ends before it stops`() {
+        for (end in listOf(ride(100 to 5.0, *train), ride(100 to 5.0, stop, 20 to 8.0, 6 to 20.0))) {
+            val track = trackOf(end)
+            assertEquals(1, track.parts.size)
+            assertEquals(500.0, track.meters, 10.0)
+        }
+    }
+
+    @Test fun `stations and a short change of trains belong to the train`() {
+        val track = trackOf(ride(100 to 5.0, *train, *train, 90 to 1.4, *train, 100 to 5.0))
+        assertEquals(2, track.parts.size)
+        assertEquals(1000.0, track.meters, 20.0)
+    }
+
+    @Test fun `riding for longer between two trains stays`() {
+        val track = trackOf(ride(*train, 300 to 5.0, *train))
+        assertEquals(1, track.parts.size)
+        assertEquals(1500.0, track.meters, 10.0)
+    }
+
+    @Test fun `a fast descent stays`() {
+        val track = trackOf(ride(100 to 5.0, 60 to 40 / 3.6, 100 to 5.0))
+        assertEquals(1, track.parts.size)
+        assertEquals(1667.0, track.meters, 10.0)
+    }
+
+    @Test fun `a few wrong speeds are not a train`() {
+        val fixes = ride(200 to 5.0).mapIndexed { i, fix ->
+            when (i) {
+                in 50..53 -> fix.copy(speed = 20f)
+                in 100..115 -> fix.copy(speed = 20f, accuracy = 60f)
+                else -> fix
+            }
+        }
+        assertEquals(1000.0, trackOf(fixes).meters, 10.0)
+    }
+
     @Test fun `an empty ride has no parts`() {
         assertEquals(Track(emptyList(), emptyList()), trackOf(emptyList()))
     }

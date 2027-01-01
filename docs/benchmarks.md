@@ -187,3 +187,34 @@ first time. The phone gave the same city and district scores as a separate scrip
 
 Cold start, 8 starts, airplane mode off, with location permission: 1417 to 1530 ms (median 1499).
 E1 had 1494, so unchanged within the noise. 4 of 8 starts miss the 1.5 s target.
+
+## 2027-01-01, first real rides, Fairphone 6 (Android 16)
+
+Two rides of 32 and 11 minutes, airplane mode off, in normal use. **Neither the E0 nor the E1 check
+passes with these:** both include a train, and the E1 check needs 2 hours with the screen off.
+Battery from Android's own charge log (4,300 mAh), so it includes everything else the phone did.
+
+| Battery | Time | Used | Per hour |
+|---|---|---|---|
+| Recording, screen off | 16 min | 40 mAh | 3.6% |
+| Recording, screen on for 13 of 32 min, mostly in other apps | 32 min | 196 mAh | 8.5% |
+| App open on screen, not recording | 8 min | 95 mAh | 16% |
+| Not recording, screen off | 42 min | 21 mAh | 0.7% |
+
+| Matching | Ride 1 | Ride 2 |
+|---|---|---|
+| Not matched, whole recording | 58% of 12.2 km | 13% of 1.8 km |
+| Not matched, train left out by hand-made rule on the laptop | 9% of 2.3 km | 5% of 1.7 km |
+
+The train also counted for streets: both rides give 3.6 km explored, and 1.9 km without the train.
+
+## 2027-01-01, E2.1 trains left out, Fairphone 6 (Android 16)
+
+The same two real rides, read from the rides screen before and after installing the new build.
+The recordings did not change.
+
+| What | Before | After |
+|---|---|---|
+| Explored, both rides | 3.6 km | 1.9 km |
+| Distance of ride 1 | 12.2 km | 2.3 km |
+| Distance of ride 2 | 1.8 km | 1.7 km |

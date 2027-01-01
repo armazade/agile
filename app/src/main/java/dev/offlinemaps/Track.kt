@@ -31,15 +31,22 @@ data class Track(val parts: List<List<GeoPoint>>, val gaps: List<Gap>) {
 fun List<GeoPoint>.meters() = zipWithNext { a, b -> a.metersTo(b) }.sum()
 
 /**
- * Leaves out inaccurate readings and those that barely moved, and splits where readings are missing.
- * The split matters: the matcher fills any gap below 2 km with a route of its own.
+ * Leaves out trains, inaccurate readings and those that barely moved, and splits where readings are
+ * missing or a train was. The split matters: the matcher fills any gap below 2 km with a route of its own.
  */
 fun trackOf(fixes: List<Fix>): Track {
+    val accurate = fixes.filter { it.accuracy <= MAX_ACCURACY_M }
+    val trains = trainsIn(accurate)
     val gaps = mutableListOf<Gap>()
     val parts = mutableListOf(mutableListOf<GeoPoint>())
     var last: Fix? = null
-    for (fix in fixes) {
-        if (fix.accuracy > MAX_ACCURACY_M) continue
+    for ((i, fix) in accurate.withIndex()) {
+        if (trains.any { i in it }) {
+            // Not a gap: it is known what happened here.
+            if (last != null) parts += mutableListOf<GeoPoint>()
+            last = null
+            continue
+        }
         val moved = last?.point?.metersTo(fix.point)
         if (moved != null && moved > MAX_STEP_M) {
             gaps += Gap(moved, (fix.timeMs - last!!.timeMs) / 1000.0)
@@ -52,6 +59,41 @@ fun trackOf(fixes: List<Fix>): Track {
     return Track(parts.filter { it.size > 1 }, gaps)
 }
 
+/**
+ * Where a ride went on by train, as positions in [fixes]. A train is too fast for a bike for a few
+ * seconds, and is left out from the stop before that to the stop after it. Two trains shortly after
+ * each other are one, with the station in between. This also finds cars and very fast descents.
+ */
+private fun trainsIn(fixes: List<Fix>): List<IntRange> {
+    val trains = mutableListOf<IntRange>()
+    var i = 0
+    while (i < fixes.size) {
+        if (fixes[i].speed <= MAX_BIKE_SPEED) {
+            i++
+            continue
+        }
+        var end = i
+        while (end < fixes.lastIndex && fixes[end + 1].speed > MAX_BIKE_SPEED) end++
+        if (fixes[end].timeMs - fixes[i].timeMs >= MIN_TRAIN_MS) {
+            var start = i
+            while (start > 0 && fixes[start].speed >= STOPPED_SPEED) start--
+            while (end < fixes.lastIndex && fixes[end].speed >= STOPPED_SPEED) end++
+            val before = trains.lastOrNull()
+            if (before != null && fixes[start].timeMs - fixes[before.last].timeMs < MAX_CHANGE_MS) {
+                trains[trains.lastIndex] = before.first..end
+            } else {
+                trains += start..end
+            }
+        }
+        i = end + 1
+    }
+    return trains
+}
+
 private const val MAX_ACCURACY_M = 30f
 private const val MIN_STEP_M = 5.0
 private const val MAX_STEP_M = 100.0 // 12 seconds at 30 km/h
+private const val MAX_BIKE_SPEED = 12.5f // in m/s, 45 km/h
+private const val STOPPED_SPEED = 1f // in m/s
+private const val MIN_TRAIN_MS = 5_000L // a single wrong reading is not a train
+private const val MAX_CHANGE_MS = 3 * 60_000L
