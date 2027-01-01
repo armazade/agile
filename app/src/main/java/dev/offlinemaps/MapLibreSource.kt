@@ -249,14 +249,18 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         }))
     }
 
-    /** Dims the map and draws [lit] on top, or undoes both if it is null. Made on first use, as in [showLines]. */
+    /**
+     * Dims the map and draws [lit] on top, or undoes both if it is null. Each layer is made on first
+     * use, as in [showLines]: at the start there is nothing to light up yet, and the map must not wait.
+     */
     private suspend fun MapLibreMap.showLit(lit: List<List<GeoPoint>>?) {
         val style = style ?: return
-        if (style.getLayer(DIM) == null) {
-            if (lit == null) return
-            style.addSource(GeoJsonSource(LIT))
+        if (lit != null && style.getLayer(DIM) == null) {
             // Over the whole map except its labels, and below the route.
             style.addLayerBelow(BackgroundLayer(DIM).withProperties(backgroundColor(DIM_COLOR), backgroundOpacity(DIM_OPACITY)), ROUTE_CASING)
+        }
+        if (!lit.isNullOrEmpty() && style.getLayer(LIT) == null) {
+            style.addSource(GeoJsonSource(LIT))
             val width = interpolate(exponential(1.5f), zoom(), stop(9, 1.5f), stop(13, 3.5f), stop(16, 9f), stop(19, 28f))
             val line = LineLayer(LIT, LIT).withProperties(
                 lineColor(LIT_COLOR), lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
@@ -264,9 +268,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             style.addLayerBelow(line, ROUTE_CASING)
         }
         for (id in listOf(DIM, LIT)) style.getLayer(id)?.setProperties(visibility(if (lit == null) NONE else VISIBLE))
-        if (lit == null) return
-        val shape = withContext(Dispatchers.Default) { MultiLineString.fromLineStrings(lit.map { it.toLineString() }) }
-        show(LIT, shape)
+        if (lit == null || style.getLayer(LIT) == null) return
+        show(LIT, withContext(Dispatchers.Default) { MultiLineString.fromLineStrings(lit.map { it.toLineString() }) })
     }
 
     private fun List<GeoPoint>.toLineString() = LineString.fromLngLats(map { Point.fromLngLat(it.lon, it.lat) })

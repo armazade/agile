@@ -218,3 +218,25 @@ The recordings did not change.
 | Explored, both rides | 3.6 km | 1.9 km |
 | Distance of ride 1 | 12.2 km | 2.3 km |
 | Distance of ride 2 | 1.8 km | 1.7 km |
+
+## 2027-01-01, E3 the lit map, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off, with location permission. **Only synthetic rides**, in a
+copy of the app with another id. Data: berlin-261226.
+
+Cold start, process start to map fully rendered, old and new build in turns, 13 starts each:
+
+| Build | Median | Mean | Range |
+|---|---|---|---|
+| E2.1 | 1512 ms | 1513 ms | 1483 to 1536 ms |
+| E3, map dimmed | 1513 ms | 1524 ms | 1478 to 1569 ms |
+
+Unchanged within the noise. Both medians are just above the 1.5 s target. A first version of E3, which
+made the empty line layer at the start, was slower: median 1542 against 1525 ms, 12 starts each.
+
+| After the map is on screen | Time |
+|---|---|
+| Counting 3 new rides, 20 km together, with loading the engine | 1.4 s |
+| Counting 20% of Berlin (1,508 km, 32,062 pieces), already matched, 4 runs | 581 to 602 ms |
+
+Drawing those 1,508 km skipped no frames on the main thread. Panning with them was not measured.
