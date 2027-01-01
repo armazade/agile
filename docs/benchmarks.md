@@ -259,3 +259,15 @@ measured for E3 earlier today; the reason is not known.
 
 Compare builds only within one copy of the app. Two copies with different ids differed by 80 to 130 ms,
 whichever build was in them.
+
+## 2027-01-01, E2.2 easier to collect, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off. The same two real rides, read from the rides screen.
+
+| Build | Explored | City total | Share |
+|---|---|---|---|
+| E3.1, 80% of a piece | 1.9 km | 7,541 km | 0.02% |
+| New streets, 80% of a piece | 1.9 km | 6,104 km | 0.03% |
+| New streets, 50% of a piece | 2.0 km | 6,104 km | 0.03% |
+
+Counting both rides again after the new streets, with loading the engine, one run: 777 ms.
