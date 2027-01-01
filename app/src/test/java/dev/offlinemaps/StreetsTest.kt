@@ -30,7 +30,7 @@ class StreetsTest {
     private fun ride(vararg matched: Pair<Long, List<Pair<Double, Double>>>) =
         streets.coverage(matched.map { (way, points) -> MatchedPiece(way, null, "road", 0.0, points.map { (x, y) -> at(x, y) }) })
 
-    private fun score(vararg rides: Coverage) = streets.score(rides.toList()).map { it.riddenMeters }
+    private fun score(vararg rides: Coverage) = streets.score(streets.ridden(rides.toList())).map { it.riddenMeters }
 
     private fun check(south: Double, north: Double, vararg rides: Coverage) {
         val (s, n) = score(*rides)
@@ -81,6 +81,31 @@ class StreetsTest {
         check(200.0, 0.0, onPath, ride(road to listOf(0.0 to 0.0, 200.0 to 0.0)))
         // Half on the road and half on the path.
         check(200.0, 0.0, ride(road to listOf(0.0 to 0.0, 100.0 to 0.0), path to listOf(100.0 to 12.0, 200.0 to 12.0)))
+    }
+
+    private fun gain(ride: Coverage, vararg before: Coverage) = streets.gain(before.toList(), ride).map { Triple(it.name, it.before, it.after) }
+
+    @Test fun `a ride gains only what the rides before it did not have`() {
+        val all = ride(road to listOf(0.0 to 0.0, 300.0 to 0.0))
+        val west = ride(road to listOf(0.0 to 0.0, 200.0 to 0.0))
+        val north = ride(side to listOf(200.0 to 0.0, 200.0 to 100.0, 300.0 to 100.0))
+        assertEquals(listOf("South"), gain(all).map { it.first })
+        assertEquals(200.0, gain(all, west).single().second, 0.5)
+        assertEquals(300.0, gain(all, west).single().third, 0.5)
+        assertEquals(listOf("North"), gain(north, all).map { it.first })
+        assertEquals(emptyList<Any>(), gain(west, all))
+    }
+
+    @Test fun `a ride that completes half a street gains all of it`() {
+        val west = ride(road to listOf(0.0 to 0.0, 100.0 to 0.0))
+        val east = ride(road to listOf(200.0 to 0.0, 100.0 to 0.0))
+        assertEquals(emptyList<Any>(), gain(west))
+        assertEquals(200.0, gain(east, west).single().third, 0.5)
+    }
+
+    @Test fun `the lit streets are those that count, not the path beside them`() {
+        val lit = streets.ridden(listOf(ride(path to listOf(0.0 to 12.0, 200.0 to 12.0))))
+        assertEquals(listOf(first), lit)
     }
 
     @Test fun `crossing a street does not count for it`() =

@@ -30,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -71,9 +72,21 @@ private enum class Obstacle(@param:StringRes val text: Int, val settings: String
     LOCATION_OFF(R.string.location_off, Settings.ACTION_LOCATION_SOURCE_SETTINGS),
 }
 
-/** Covers the map: starts and stops recording, shows how much is explored, and lists the rides. */
+/**
+ * Covers the map: starts and stops recording, shows how much is explored, and lists the rides. The summary of
+ * the ride that started at [open] is shown on top; [onOpen] asks for that and [onCloseRide] ends it.
+ */
 @Composable
-fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPositions, onClose: () -> Unit) {
+fun RidesPanel(
+    rides: RideStore,
+    explorer: Explorer,
+    region: Region,
+    gps: GpsPositions,
+    open: Long?,
+    onOpen: (Long) -> Unit,
+    onCloseRide: () -> Unit,
+    onClose: () -> Unit,
+) {
     val activity = LocalActivity.current!!
     val scope = rememberCoroutineScope()
     val recording by RideRecorder.recording.collectAsState()
@@ -83,7 +96,8 @@ fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPos
         value = withContext(Dispatchers.IO) { Rides(rides.finished(), if (idle) rides.unfinished() else null) }
     }
     // Keeps the last score while a new ride is being matched.
-    val explored by produceState<Explored?>(null, saved) { if (saved != null) value = explorer.explored() }
+    val explored by explorer.explored.collectAsState()
+    LaunchedEffect(saved) { if (saved != null) explorer.refresh() }
     var showingDistricts by remember { mutableStateOf(false) }
     var obstacle by remember { mutableStateOf<Obstacle?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -155,13 +169,14 @@ fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPos
                     RecordingStatus(now, gps)
                     Button({ RideRecorder.stop(activity) }, Modifier.fillMaxWidth()) { Text(stringResource(R.string.stop_recording)) }
                 } else if (interrupted != null) {
-                    Text(stringResource(R.string.ride_was_interrupted, dateText(interrupted)))
+                    Text(stringResource(R.string.ride_was_interrupted, rideDate(interrupted)))
                     Button(::start, Modifier.fillMaxWidth()) { Text(stringResource(R.string.continue_ride)) }
                     OutlinedButton(
                         onClick = {
                             scope.launch {
                                 withContext(Dispatchers.IO) { rides.finish() }
                                 changes++
+                                onOpen(interrupted.startMs)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -190,7 +205,7 @@ fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPos
                 }
                 if (list.isNotEmpty()) exploredItems(explored, region, showingDistricts) { showingDistricts = !showingDistricts }
                 items(list, key = Ride::startMs) { ride ->
-                    RideRow(rides, ride, onOpen = { RideCheckActivity.show(activity, ride) }, onDelete = { deleting = ride })
+                    RideRow(rides, ride, onOpen = { onOpen(ride.startMs) }, onDelete = { deleting = ride })
                 }
             }
             HorizontalDivider()
@@ -205,11 +220,15 @@ fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPos
         }
     }
 
+    saved?.finished?.find { it.startMs == open }?.let { ride ->
+        RideDialog(ride, rides, explorer, onCheck = { RideCheckActivity.show(activity, ride) }, onClose = onCloseRide)
+    }
+
     deleting?.let { ride ->
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text(stringResource(R.string.delete_ride_question)) },
-            text = { Text(stringResource(R.string.delete_ride_warning, dateText(ride))) },
+            text = { Text(stringResource(R.string.delete_ride_warning, rideDate(ride))) },
             confirmButton = {
                 TextButton({
                     deleting = null
@@ -224,7 +243,7 @@ fun RidesPanel(rides: RideStore, explorer: Explorer, region: Region, gps: GpsPos
     }
 }
 
-/** The score for the whole city, and below it the districts with ridden streets once [open]. */
+/** The score for the whole city, and below it every district once [open]. */
 private fun LazyListScope.exploredItems(explored: Explored?, region: Region, open: Boolean, onToggle: () -> Unit) {
     item("explored") {
         Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onToggle).padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -247,21 +266,33 @@ private fun LazyListScope.exploredItems(explored: Explored?, region: Region, ope
             }
         }
     }
-    val districts = (explored as? Explored.Found)?.districts?.filter { it.riddenMeters > 0 }.orEmpty()
-    if (open) items(districts.sortedByDescending { it.riddenMeters / it.meters }, key = DistrictScore::name) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-            Text(it.name, Modifier.weight(1f))
-            Text(percentText(it.riddenMeters, it.meters))
+    // The untouched ones follow by name.
+    val districts = (explored as? Explored.Found)?.districts.orEmpty()
+        .sortedWith(compareByDescending<DistrictScore> { it.share }.thenBy { it.name })
+    if (open) items(districts, key = DistrictScore::name) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+            Row {
+                Text(it.name, Modifier.weight(1f))
+                Text(percentText(it.riddenMeters, it.meters))
+            }
+            LinearProgressIndicator({ it.share.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 4.dp), drawStopIndicator = {})
+            Text(
+                stringResource(R.string.district_distance, it.riddenMeters / 1000, it.meters / 1000),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
     item("explored end") { HorizontalDivider() }
 }
 
-/** With two decimals below 1 %, where a single ride would otherwise change nothing. */
-private fun percentText(part: Double, whole: Double): String {
+private val DistrictScore.share get() = if (meters > 0) riddenMeters / meters else 0.0
+
+/** By default with two decimals below 1 %, where a single ride would otherwise change nothing, but a plain 0 %. */
+fun percentText(part: Double, whole: Double, decimals: Int? = null): String {
     val share = if (whole > 0) part / whole else 0.0
     val format = NumberFormat.getPercentInstance()
-    format.minimumFractionDigits = if (share < 0.01) 2 else 1
+    format.minimumFractionDigits = decimals ?: if (share == 0.0) 0 else if (share < 0.01) 2 else 1
     format.maximumFractionDigits = format.minimumFractionDigits
     return format.format(share)
 }
@@ -301,7 +332,7 @@ private fun RideRow(rides: RideStore, ride: Ride, onOpen: () -> Unit, onDelete: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(dateText(ride), style = MaterialTheme.typography.bodyLarge)
+            Text(rideDate(ride), style = MaterialTheme.typography.bodyLarge)
             Text(
                 summary?.let { "${distanceText(it.meters)} · ${durationText(it.seconds)}" }.orEmpty(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -312,5 +343,5 @@ private fun RideRow(rides: RideStore, ride: Ride, onOpen: () -> Unit, onDelete: 
     }
 }
 
-private fun dateText(ride: Ride): String =
+fun rideDate(ride: Ride): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ride.startMs))

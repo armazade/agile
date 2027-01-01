@@ -29,7 +29,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -45,10 +47,19 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.expressions.Expression.exponential
+import org.maplibre.android.style.expressions.Expression.interpolate
+import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property.ICON_ANCHOR_BOTTOM
 import org.maplibre.android.style.layers.Property.LINE_CAP_ROUND
 import org.maplibre.android.style.layers.Property.LINE_JOIN_ROUND
+import org.maplibre.android.style.layers.Property.NONE
+import org.maplibre.android.style.layers.Property.VISIBLE
+import org.maplibre.android.style.layers.PropertyFactory.backgroundColor
+import org.maplibre.android.style.layers.PropertyFactory.backgroundOpacity
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconAnchor
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
@@ -57,6 +68,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -85,11 +97,13 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         pin: GeoPoint?,
         route: Route?,
         lines: List<MapLine>,
+        lit: List<List<GeoPoint>>?,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
         onError: (String) -> Unit,
+        onRendered: () -> Unit,
         padding: PaddingValues,
         modifier: Modifier,
     ) {
@@ -98,6 +112,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val currentOnFollowingLost by rememberUpdatedState(onFollowingLost)
         val currentOnLongPress by rememberUpdatedState(onLongPress)
         val currentOnError by rememberUpdatedState(onError)
+        val currentOnRendered by rememberUpdatedState(onRendered)
         // Latitude, longitude and zoom, kept when Android recreates the app.
         var camera by rememberSaveable { mutableStateOf(doubleArrayOf(region.center.lat, region.center.lon, 13.0)) }
         // Set once the style is loaded, because the dot is drawn as part of the style.
@@ -113,9 +128,9 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 context,
                 MapLibreMapOptions.createFromAttributes(context)
                     .camera(CameraPosition.Builder().target(LatLng(camera[0], camera[1])).zoom(camera[2]).build())
-                    .foregroundLoadColor(LAND_COLOR),
+                    .foregroundLoadColor(if (lit == null) LAND_COLOR else DIM_LAND_COLOR),
             ).apply {
-                logRendering(this)
+                onceRendered(this) { currentOnRendered() }
                 addOnDidFailLoadingMapListener { currentOnError("The map could not be loaded: $it") }
                 if (missing.isNotEmpty()) return@apply
                 getMapAsync { map ->
@@ -177,6 +192,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             ready?.show(ROUTE, line)
             if (line != null) ready?.fit(line, fitPadding())
         }
+        LaunchedEffect(ready, lit) { ready?.showLit(lit) }
         LaunchedEffect(ready, lines) { ready?.showLines(lines) }
         LaunchedEffect(ready, lines.firstOrNull()?.parts) {
             val all = lines.firstOrNull()?.parts?.flatten().orEmpty()
@@ -192,7 +208,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         style.addSource(GeoJsonSource(ROUTE))
         style.addSource(GeoJsonSource(PIN))
         val firstLabel = style.layers.first { it is SymbolLayer }.id
-        for ((id, color, width) in listOf(Triple("route-casing", ROUTE_CASING_COLOR, 9f), Triple("route-line", ROUTE_COLOR, 6f))) {
+        for ((id, color, width) in listOf(Triple(ROUTE_CASING, ROUTE_CASING_COLOR, 9f), Triple("route-line", ROUTE_COLOR, 6f))) {
             val line = LineLayer(id, ROUTE).withProperties(
                 lineColor(color), lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
             )
@@ -206,7 +222,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         )
     }
 
-    /** Puts [shape] into one of the sources made by [prepareRoute], or empties it. */
+    /** Puts [shape] into one of our sources, or empties it. */
     private fun MapLibreMap.show(source: String, shape: Geometry?) {
         val features = listOfNotNull(shape?.let { Feature.fromGeometry(it) })
         style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
@@ -231,6 +247,26 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 addNumberProperty("width", line.width)
             }
         }))
+    }
+
+    /** Dims the map and draws [lit] on top, or undoes both if it is null. Made on first use, as in [showLines]. */
+    private suspend fun MapLibreMap.showLit(lit: List<List<GeoPoint>>?) {
+        val style = style ?: return
+        if (style.getLayer(DIM) == null) {
+            if (lit == null) return
+            style.addSource(GeoJsonSource(LIT))
+            // Over the whole map except its labels, and below the route.
+            style.addLayerBelow(BackgroundLayer(DIM).withProperties(backgroundColor(DIM_COLOR), backgroundOpacity(DIM_OPACITY)), ROUTE_CASING)
+            val width = interpolate(exponential(1.5f), zoom(), stop(9, 1.5f), stop(13, 3.5f), stop(16, 9f), stop(19, 28f))
+            val line = LineLayer(LIT, LIT).withProperties(
+                lineColor(LIT_COLOR), lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+            )
+            style.addLayerBelow(line, ROUTE_CASING)
+        }
+        for (id in listOf(DIM, LIT)) style.getLayer(id)?.setProperties(visibility(if (lit == null) NONE else VISIBLE))
+        if (lit == null) return
+        val shape = withContext(Dispatchers.Default) { MultiLineString.fromLineStrings(lit.map { it.toLineString() }) }
+        show(LIT, shape)
     }
 
     private fun List<GeoPoint>.toLineString() = LineString.fromLngLats(map { Point.fromLngLat(it.lon, it.lat) })
@@ -287,12 +323,13 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         locationComponent.setCameraMode(mode, 750L, zoom, null, null, null)
     }
 
-    private fun logRendering(view: MapView) {
+    private fun onceRendered(view: MapView, onRendered: () -> Unit) {
         var done = false
         view.addOnDidFinishRenderingMapListener { fully ->
             if (fully && !done) {
                 done = true
                 Log.i(TAG, "fully rendered ${SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()} ms after process start")
+                onRendered()
             }
         }
         view.addOnStyleImageMissingListener { Log.w(TAG, "missing icon: $it") }
@@ -311,9 +348,16 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val ROUTE = "route" // ids of our own sources, layers and images
         const val PIN = "pin"
         const val LINES = "lines"
+        const val ROUTE_CASING = "route-casing"
+        const val DIM = "dim"
+        const val LIT = "lit"
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
         val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background
+        val DIM_COLOR = Color.rgb(0x1e, 0x29, 0x3b)
+        const val DIM_OPACITY = 0.4f
+        val DIM_LAND_COLOR = Color.rgb(0xa1, 0xa3, 0xa8) // the same background, dimmed
+        val LIT_COLOR = Color.rgb(0xff, 0xd1, 0x4a)
     }
 }
 

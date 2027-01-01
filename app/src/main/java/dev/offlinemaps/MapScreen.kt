@@ -1,5 +1,6 @@
 package dev.offlinemaps
 
+import android.content.Context.MODE_PRIVATE
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -27,6 +28,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -101,10 +103,34 @@ fun MapScreen(
 
     LaunchedEffect(openRides) { openRides.collect { ui.openRides() } }
 
-    val recording = RideRecorder.recording.collectAsState().value != null
+    val recordedNow = RideRecorder.recording.collectAsState().value?.startMs
+    val recording = recordedNow != null
     // A ride cut short by a killed app or an empty battery waits for the user to go on or finish it.
     val interrupted by produceState(false, recording, ui.showingRides) {
         value = !recording && withContext(Dispatchers.IO) { rides.unfinished() != null }
+    }
+
+    // When a ride ends, also by the button in its notification, show what it added.
+    var recordedBefore by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(recordedNow) {
+        val ended = recordedBefore.takeIf { it != recordedNow }
+        recordedBefore = recordedNow
+        // A ride without any reading is dropped, and an interrupted one has not ended.
+        if (ended != null && withContext(Dispatchers.IO) { rides.finished().any { it.startMs == ended } }) ui.openRide(ended)
+    }
+
+    val settings = remember { activity.getSharedPreferences("map", MODE_PRIVATE) }
+    var litUp by remember { mutableStateOf(settings.getBoolean("lit", true)) }
+    var rendered by remember { mutableStateOf(false) }
+    val explored by explorer.explored.collectAsState()
+    // Waits for the map, so that it is not on screen later. While the rides are open, they do this.
+    LaunchedEffect(rendered, litUp, recording, ui.showingRides) {
+        if (rendered && litUp && !ui.showingRides) explorer.refresh()
+    }
+    val lit = when (val e = explored) {
+        null -> emptyList() // dim from the start, so the map does not go dark later
+        is Explored.Found -> e.lit
+        is Explored.Failed -> null
     }
 
     var offer by remember { mutableStateOf<Job?>(null) }
@@ -183,6 +209,7 @@ fun MapScreen(
             pin = ui.pin,
             route = ui.route,
             lines = emptyList(),
+            lit = lit.takeIf { litUp },
             moves = remember { moves.receiveAsFlow() },
             onCenter = { center = it },
             onFollowingLost = ui::stopFollowing,
@@ -191,6 +218,7 @@ fun MapScreen(
                 askForPosition()
             },
             onError = { error = it },
+            onRendered = { rendered = true },
             padding = PaddingValues(
                 start = bars.calculateStartPadding(direction),
                 top = bars.calculateTopPadding() + 12.dp + SEARCH_BAR_HEIGHT,
@@ -217,7 +245,7 @@ fun MapScreen(
                 Row(
                     Modifier.fillMaxWidth().padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Bottom,
                 ) {
                     ExtendedFloatingActionButton(
                         onClick = ui::openRides,
@@ -231,15 +259,27 @@ fun MapScreen(
                         }
                         Text(stringResource(label))
                     }
-                    FloatingActionButton(
-                        onClick = {
-                            followOnceAllowed = true
-                            if (permitted) follow() else askPermission.launch(GpsPositions.PERMISSIONS)
-                        },
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    ) {
-                        Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.show_my_location))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (lit != null) SmallFloatingActionButton(
+                            onClick = {
+                                litUp = !litUp
+                                settings.edit().putBoolean("lit", litUp).apply()
+                            },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = if (litUp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_lit), stringResource(if (litUp) R.string.light_off else R.string.light_up))
+                        }
+                        FloatingActionButton(
+                            onClick = {
+                                followOnceAllowed = true
+                                if (permitted) follow() else askPermission.launch(GpsPositions.PERMISSIONS)
+                            },
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            contentColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_my_location), stringResource(R.string.show_my_location))
+                        }
                     }
                 }
                 SnackbarHost(snackbar)
@@ -275,7 +315,10 @@ fun MapScreen(
             }
             SearchPanel(search, center, ui.place?.name.orEmpty(), onPlace = show, onClose = ui::closeSearch)
         }
-        if (ui.showingRides) RidesPanel(rides, explorer, region, gps, onClose = ui::closeRides)
+        if (ui.showingRides) RidesPanel(
+            rides, explorer, region, gps,
+            open = ui.openRide, onOpen = ui::openRide, onCloseRide = ui::closeRide, onClose = ui::closeRides,
+        )
     }
 }
 

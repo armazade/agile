@@ -25,6 +25,15 @@
     <string name="explored_share">%1$s of %2$s explored</string>
     <string name="explored_distance">%1$.1f of %2$.0f km of streets</string>
     <string name="explored_failed">Explored streets are not available: %1$s</string>
+    <string name="district_distance">%1$.1f of %2$.0f km</string>
+    <string name="light_up">Show explored streets</string>
+    <string name="light_off">Hide explored streets</string>
+    <string name="new_streets">%1$s of new streets</string>
+    <string name="no_new_streets">No new streets this time</string>
+    <string name="share_change">%1$s → %2$s</string>
+    <string name="ride_uncounted">This ride could not be counted</string>
+    <string name="check_ride">Check matching</string>
+    <string name="close">Close</string>
     <string name="show_districts">Show districts</string>
     <string name="hide_districts">Hide districts</string>
     <plurals name="rides_uncounted">

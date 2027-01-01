@@ -113,6 +113,21 @@ class MapScreenStateTest {
         assertTrue(MapScreenState.Saver.restore(saved)!!.showingRides)
     }
 
+    @Test fun `a ride opens over the list of rides, and back returns to the list`() {
+        val s = MapScreenState().apply { openSearch(); openRide(5) }
+        assertFalse(s.searching)
+        assertEquals(5L, s.openRide)
+        val restored = MapScreenState.Saver.restore(with(MapScreenState.Saver) { SaverScope { true }.save(s) }!!)!!
+        assertEquals(5L, restored.openRide)
+        s.back()
+        assertNull(s.openRide)
+        assertTrue(s.showingRides)
+        s.openRide(5)
+        s.closeRides()
+        assertNull(s.openRide)
+        assertFalse(s.canGoBack)
+    }
+
     @Test fun `clear removes the place and the route`() {
         val s = MapScreenState().apply { show(cafe); routeToPlace() }
         s.clear()

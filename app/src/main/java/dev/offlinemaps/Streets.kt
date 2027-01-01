@@ -31,6 +31,9 @@ typealias Coverage = Map<Int, BitSet>
 
 data class DistrictScore(val name: String, val meters: Double, val riddenMeters: Double)
 
+/** A district where a ride added something: [before] and [after] are the ridden metres of its [meters]. */
+data class DistrictGain(val name: String, val meters: Double, val before: Double, val after: Double)
+
 /** What the matched pieces of one ride cover. Direction does not matter. */
 fun Streets.coverage(matched: List<MatchedPiece>): Coverage {
     val lines = matched.groupBy({ it.wayId }, { it.points })
@@ -49,16 +52,23 @@ fun Streets.coverage(matched: List<MatchedPiece>): Coverage {
     return covered
 }
 
-/** The score of all [rides] together, for every district. Two rides may share a piece between them. */
-fun Streets.score(rides: List<Coverage>): List<DistrictScore> {
+/** The pieces that count as ridden after all [rides] together. Two rides may share a piece between them. */
+fun Streets.ridden(rides: List<Coverage>): List<StreetPiece> {
     val covered = HashMap<Int, BitSet>()
     for (ride in rides) for ((piece, slots) in ride) covered.getOrPut(piece) { BitSet() }.or(slots)
-    val ridden = withIds(covered.keys)
-        .filter { covered.getValue(it.id).cardinality() >= RIDDEN_SHARE * it.slots }
-        .groupBy { it.district }
-        .mapValues { (_, pieces) -> pieces.sumOf { it.meters } }
-    return districts().map { DistrictScore(it.name, it.meters, ridden[it.id] ?: 0.0) }
+    return withIds(covered.keys).filter { covered.getValue(it.id).cardinality() >= RIDDEN_SHARE * it.slots }
 }
+
+/** The score of every district, also of those without a [ridden] piece. */
+fun Streets.score(ridden: List<StreetPiece>): List<DistrictScore> {
+    val meters = ridden.groupBy { it.district }.mapValues { (_, pieces) -> pieces.sumOf { it.meters } }
+    return districts().map { DistrictScore(it.name, it.meters, meters[it.id] ?: 0.0) }
+}
+
+/** What [ride] added to the rides [before] it. Only has the districts that went up. */
+fun Streets.gain(before: List<Coverage>, ride: Coverage): List<DistrictGain> =
+    score(ridden(before)).zip(score(ridden(before + ride))) { old, new -> DistrictGain(new.name, new.meters, old.riddenMeters, new.riddenMeters) }
+        .filter { it.after > it.before }
 
 private fun List<GeoPoint>.slotMiddles(slots: Int): List<GeoPoint> {
     val slotMeters = meters() / slots

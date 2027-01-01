@@ -20,6 +20,10 @@ class MapScreenState {
     var showingRides by mutableStateOf(false)
         private set
 
+    /** The start of the ride whose summary is shown on top of the list. */
+    var openRide by mutableStateOf<Long?>(null)
+        private set
+
     /** The search result being shown. Stays while a route to it is shown. */
     var place by mutableStateOf<Place?>(null)
         private set
@@ -63,6 +67,18 @@ class MapScreenState {
 
     fun closeRides() {
         showingRides = false
+        openRide = null
+    }
+
+    /** Shows what the ride that started at [startMs] added, also right after it ended. */
+    fun openRide(startMs: Long) {
+        openRides()
+        openRide = startMs
+    }
+
+    /** Back to the list of rides. */
+    fun closeRide() {
+        openRide = null
     }
 
     /** Shows a search result in place of whatever was shown. The caller moves the map there. */
@@ -101,11 +117,12 @@ class MapScreenState {
         routeTo(null)
     }
 
-    /** One step back: out of the search or the rides, then off the route, then off the place. */
+    /** One step back: out of the search, the ride or the rides, then off the route, then off the place. */
     fun back() {
         when {
             searching -> searching = false
-            showingRides -> showingRides = false
+            openRide != null -> closeRide()
+            showingRides -> closeRides()
             destination != null -> routeTo(null)
             else -> place = null
         }
@@ -150,6 +167,7 @@ class MapScreenState {
                     s.place?.run { arrayListOf(name, kind, district, postcode, point.lat, point.lon) },
                     s.destination?.run { doubleArrayOf(lat, lon) },
                     s.showingRides,
+                    s.openRide,
                 )
             },
             restore = { saved ->
@@ -162,6 +180,7 @@ class MapScreenState {
                     }
                     destination = (saved[4] as DoubleArray?)?.let { GeoPoint(it[0], it[1]) }
                     showingRides = saved[5] as Boolean
+                    openRide = saved[6] as Long?
                 }
             },
         )

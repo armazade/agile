@@ -108,9 +108,9 @@ private fun ComponentActivity.RideCheck(rides: RideStore, ride: Ride, map: MapSo
 
     Column(Modifier.fillMaxSize()) {
         map.Map(
-            position = null, following = false, pin = null, route = null, lines = lines,
+            position = null, following = false, pin = null, route = null, lines = lines, lit = null,
             moves = remember { moves.receiveAsFlow() },
-            onCenter = {}, onFollowingLost = {}, onLongPress = {}, onError = { Log.w("Ride", it) },
+            onCenter = {}, onFollowingLost = {}, onLongPress = {}, onError = { Log.w("Ride", it) }, onRendered = {},
             padding = PaddingValues(top = 24.dp),
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
