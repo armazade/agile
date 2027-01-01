@@ -98,8 +98,8 @@ private fun GeoPoint.metersToSegment(a: GeoPoint, b: GeoPoint): Double {
     return metersTo(GeoPoint(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon)))
 }
 
-/** Of its slots. The rest allows for a corner that was cut, or a ride that starts a few metres in. */
-private const val RIDDEN_SHARE = 0.8
+/** Of its slots. Riding along a street should collect it, without having to ride all of it exactly. */
+private const val RIDDEN_SHARE = 0.5
 
 /** The matcher's line and ours come from the same map, so they differ only by rounding. */
 private const val SAME_LINE_M = 3.0

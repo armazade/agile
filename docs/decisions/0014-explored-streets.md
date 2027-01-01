@@ -1,5 +1,7 @@
 # Explored streets (E2)
 
+What counts, and the 80%, were changed in `0018-easier-to-collect.md`.
+
 - `cli` writes `streets.db`: rideable streets, cut at junctions, with length and district. A
   piece is divided into slots of about 10 m and counts once 80% of them are ridden, by one ride
   or by several together. Direction does not matter.

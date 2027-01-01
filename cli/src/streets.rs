@@ -4,6 +4,7 @@
 //! A street is often mapped as several parallel lines: two carriageways, service lanes, bike
 //! paths on both sides. GPS cannot tell them apart, and they are one street to a rider. So only
 //! one of them counts, and the others are stored as lying *beside* it: riding them counts for it.
+//! What has no name never counts itself.
 //!
 //! Each piece is divided into slots of about 10 m, which is how a phone notes what was ridden.
 
@@ -66,7 +67,7 @@ const SCHEMA: &str = "
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Class {
     Street,
-    /// Counts, unless it runs beside a street.
+    /// Counts if it has a name, unless it runs beside a street.
     Path,
     /// Never counts itself, but may run beside a street: driveways, parking aisles, yards.
     Access,
@@ -98,13 +99,13 @@ impl Kind {
         if barred {
             return None;
         }
-        let name = tags.get("name").map(|name| name.trim().to_string());
+        let name = (tags.get("name").map(|name| name.trim().to_string())).filter(|n| !n.is_empty());
         let class = match get("highway") {
-            "trunk" | "primary" | "secondary" | "tertiary" | "unclassified" | "residential"
+            // Not trunk roads and slip roads: they are made for cars.
+            "primary" | "secondary" | "tertiary" | "unclassified" | "residential"
             | "living_street" | "road" => Class::Street,
             "pedestrian" | "busway" if invited => Class::Street,
-            "cycleway" | "track" | "trunk_link" | "primary_link" | "secondary_link"
-            | "tertiary_link" => Class::Path,
+            "cycleway" | "track" => Class::Path,
             // Without a bicycle tag these are mostly pavements and trails.
             "path" | "footway" | "bridleway" if invited => Class::Path,
             "service" if get("service").is_empty() && name.is_some() => Class::Street,
@@ -310,9 +311,10 @@ fn same_street_limit(a: &Piece, b: &Piece) -> Option<f64> {
     })
 }
 
-/// `pieces` must be sorted by class. Of parallel ones, the first counts.
+/// `pieces` must be sorted as `cut` does. Of parallel ones, the first counts.
 fn network(pieces: Vec<Piece>) -> Network {
-    let is_street = |piece: &Piece| piece.kind.class == Class::Street;
+    // A nameless street is treated like a path: it may only count for something beside it.
+    let is_street = |piece: &Piece| piece.kind.class == Class::Street && piece.kind.name.is_some();
     let mut counts = vec![false; pieces.len()];
     let mut beside = BTreeSet::new();
 
@@ -374,7 +376,7 @@ fn network(pieces: Vec<Piece>) -> Network {
         });
         if is_double {
             side_paths.add(i, piece);
-        } else {
+        } else if piece.kind.name.is_some() {
             counts[i] = true;
             own_paths.add(i, piece);
         }
@@ -467,7 +469,14 @@ fn cut(lines: Vec<Line<Kind>>, scale: f64) -> Vec<Piece> {
     }
     pieces.sort_by_cached_key(|p| {
         let goes_back = p.kind.oneway && p.heading().dot(longest[&p.kind.name].1) < 0.0;
-        (p.kind.class, p.kind.name.clone(), goes_back, p.way)
+        let nameless = p.kind.name.is_none(); // last, so that they find what they lie beside
+        (
+            nameless,
+            p.kind.class,
+            p.kind.name.clone(),
+            goes_back,
+            p.way,
+        )
     });
     pieces
 }
@@ -661,7 +670,10 @@ mod tests {
             None
         );
         assert_eq!(kind(&[("highway", "motorway")]), None);
-        assert_eq!(kind(&[("highway", "trunk"), ("motorroad", "yes")]), None);
+        assert_eq!(kind(&[("highway", "trunk"), ("name", "A")]), None);
+        assert_eq!(kind(&[("highway", "trunk"), ("bicycle", "yes")]), None);
+        assert_eq!(kind(&[("highway", "primary_link"), ("name", "A")]), None);
+        assert_eq!(kind(&[("highway", "primary"), ("motorroad", "yes")]), None);
         assert_eq!(kind(&[("highway", "steps")]), None);
         assert_eq!(kind(&[("highway", "pedestrian")]), None);
         assert_eq!(
@@ -778,10 +790,10 @@ mod tests {
     fn a_path_counts_itself_unless_it_runs_beside_something() {
         let network = lines(&[
             (Street, "A", false, &[(0, 0), (300, 0)]),
-            (Path, "", false, &[(150, 100), (150, 400)]),
-            (Path, "", false, &[(158, 100), (158, 400)]),
+            (Path, "P", false, &[(150, 100), (150, 400)]),
+            (Path, "Q", false, &[(158, 100), (158, 400)]),
             // From the street to the path: only a connection.
-            (Path, "", false, &[(100, 0), (110, 20)]),
+            (Path, "R", false, &[(100, 0), (110, 20)]),
             // A yard away from any street.
             (Access, "", false, &[(0, 200), (100, 200)]),
         ]);
@@ -795,6 +807,33 @@ mod tests {
         );
         let covered = network.covered(3, 2) + network.covered(2, 3);
         assert_eq!(covered, 30);
+    }
+
+    #[test]
+    fn what_has_no_name_only_counts_for_what_it_lies_beside() {
+        let network = lines(&[
+            (Street, "A", false, &[(0, 0), (300, 0)]),
+            (Path, "P", false, &[(0, 500), (300, 500)]),
+            // Beside the street and beside the named path.
+            (Path, "", false, &[(0, 12), (300, 12)]),
+            (Street, "", false, &[(0, -12), (300, -12)]),
+            (Path, "", false, &[(0, 510), (300, 510)]),
+            (Street, "", false, &[(0, 490), (300, 490)]),
+            // An alley and a path away from everything.
+            (Street, "", false, &[(0, 200), (300, 200)]),
+            (Path, "", false, &[(0, 300), (300, 300)]),
+        ]);
+        assert_eq!(network.counting(), [(1, 300), (2, 300)]);
+        assert_eq!((network.covered(3, 1), network.covered(4, 1)), (30, 30));
+        assert_eq!((network.covered(5, 2), network.covered(6, 2)), (30, 30));
+        for alone in [7, 8] {
+            assert!(
+                network
+                    .beside
+                    .iter()
+                    .all(|((side, _), _)| network.pieces[*side].way != alone)
+            );
+        }
     }
 
     #[test]

@@ -62,17 +62,17 @@ class StreetsTest {
         check(300.0, 0.0, ride(back))
     }
 
-    @Test fun `half a street does not count, but the other half completes it`() {
-        val west = ride(road to listOf(0.0 to 0.0, 100.0 to 0.0))
-        val east = ride(road to listOf(200.0 to 0.0, 100.0 to 0.0))
+    @Test fun `two rides can collect a street together`() {
+        val west = ride(road to listOf(0.0 to 0.0, 50.0 to 0.0))
+        val east = ride(road to listOf(200.0 to 0.0, 150.0 to 0.0))
         check(0.0, 0.0, west)
         check(0.0, 0.0, west, west)
         check(200.0, 0.0, west, east)
     }
 
-    @Test fun `a street counts from 80 percent on`() {
-        check(0.0, 0.0, ride(road to listOf(0.0 to 0.0, 150.0 to 0.0)))
-        check(200.0, 0.0, ride(road to listOf(0.0 to 0.0, 160.0 to 0.0)))
+    @Test fun `a street counts once half of it is ridden`() {
+        check(0.0, 0.0, ride(road to listOf(0.0 to 0.0, 80.0 to 0.0)))
+        check(200.0, 0.0, ride(road to listOf(0.0 to 0.0, 100.0 to 0.0)))
     }
 
     @Test fun `a bike path beside the road is the road`() {
@@ -96,9 +96,9 @@ class StreetsTest {
         assertEquals(emptyList<Any>(), gain(west, all))
     }
 
-    @Test fun `a ride that completes half a street gains all of it`() {
-        val west = ride(road to listOf(0.0 to 0.0, 100.0 to 0.0))
-        val east = ride(road to listOf(200.0 to 0.0, 100.0 to 0.0))
+    @Test fun `a ride that completes a started street gains all of it`() {
+        val west = ride(road to listOf(0.0 to 0.0, 50.0 to 0.0))
+        val east = ride(road to listOf(200.0 to 0.0, 150.0 to 0.0))
         assertEquals(emptyList<Any>(), gain(west))
         assertEquals(200.0, gain(east, west).single().third, 0.5)
     }
