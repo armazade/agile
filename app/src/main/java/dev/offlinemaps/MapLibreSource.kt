@@ -177,7 +177,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                         true
                     }
                     map.addOnMapClickListener { point ->
-                        map.tap(point, view = this, currentPlaces) { currentOnPlace(it) }
+                        map.tap(point, this, currentPlaces, { currentOnFollowingLost() }) { currentOnPlace(it) }
                     }
                     map.setStyle(Style.Builder().fromJson(loadStyle())) { style ->
                         prepareRoute(context, style) // before the dot, so the dot is drawn on top
@@ -385,7 +385,9 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     }
 
     /** Calls [onPlace] with the place at [point], or zooms in on a group. Returns whether there was either. */
-    private fun MapLibreMap.tap(point: LatLng, view: MapView, shown: PlacesOnMap?, onPlace: (Place) -> Unit): Boolean {
+    private fun MapLibreMap.tap(
+        point: LatLng, view: MapView, shown: PlacesOnMap?, onFollowingLost: () -> Unit, onPlace: (Place) -> Unit,
+    ): Boolean {
         val style = style ?: return false
         val at = projection.toScreenLocation(point)
         val reach = TAP_REACH * view.resources.displayMetrics.density
@@ -401,7 +403,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         when {
             feature.hasProperty(COUNT) -> {
                 val zoom = style.getSourceAs<GeoJsonSource>(PLACES)?.getClusterExpansionZoom(feature) ?: return false
-                locationComponent.cameraMode = CameraMode.NONE // or the next position would pull the camera back
+                follow(false) // or the next position would pull the camera back
+                onFollowingLost()
                 animateCamera(CameraUpdateFactory.newLatLngZoom(target.toLatLng(), zoom.toDouble()), 500)
             }
             feature.hasProperty(INDEX) -> onPlace(shown?.places?.getOrNull(feature.getNumberProperty(INDEX).toInt()) ?: return false)

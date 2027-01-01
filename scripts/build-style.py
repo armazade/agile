@@ -40,14 +40,15 @@ category_icon = ["match", ["get", "subclass"]]
 for name, *kinds in map(str.split, sys.stdin):
     category_icon += [kinds, f"category-{name}"]
 assert len(category_icon) > 2, "no categories on standard input"
-poi_icon = [*category_icon, poi_icon]
+category_icon.append(poi_icon)
 
 fonts = set()
 for layer in style["layers"]:
     layout = layer.get("layout", {})
     fonts.update(layout.get("text-font", []))
     if layout.get("icon-image") == "{class}_11":
-        layout["icon-image"] = poi_icon
+        # Stations have no category. They are on the first screen, so they keep the shorter rule.
+        layout["icon-image"] = poi_icon if layer["id"] == "poi-railway" else category_icon
         layer["filter"] = ["all", layer["filter"], ["!in", "class", *HIDDEN],
                            ["any", ["has", "name"], ["in", "class", *own_icon, *ALIASES]]]
 
