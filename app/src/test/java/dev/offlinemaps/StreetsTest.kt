@@ -83,7 +83,7 @@ class StreetsTest {
         check(200.0, 0.0, ride(road to listOf(0.0 to 0.0, 100.0 to 0.0), path to listOf(100.0 to 12.0, 200.0 to 12.0)))
     }
 
-    private fun gain(ride: Coverage, vararg before: Coverage) = streets.gain(before.toList(), ride).map { Triple(it.name, it.before, it.after) }
+    private fun gain(ride: Coverage, vararg before: Coverage) = streets.gain(before.toList(), ride).districts.map { Triple(it.name, it.before, it.after) }
 
     @Test fun `a ride gains only what the rides before it did not have`() {
         val all = ride(road to listOf(0.0 to 0.0, 300.0 to 0.0))
@@ -101,6 +101,23 @@ class StreetsTest {
         val east = ride(road to listOf(200.0 to 0.0, 150.0 to 0.0))
         assertEquals(emptyList<Any>(), gain(west))
         assertEquals(200.0, gain(east, west).single().third, 0.5)
+    }
+
+    @Test fun `each ride adds only what was new at the time`() {
+        val west = ride(road to listOf(0.0 to 0.0, 50.0 to 0.0))
+        val all = ride(road to listOf(0.0 to 0.0, 300.0 to 0.0))
+        val north = ride(side to listOf(200.0 to 0.0, 200.0 to 100.0, 300.0 to 100.0))
+        assertEquals(listOf(emptyList(), setOf(first, second), emptyList(), setOf(sideStreet)).map { it.toSet() },
+            streets.newPieces(listOf(west, all, all, north)).map { it.toSet() })
+    }
+
+    @Test fun `a record needs a ride with new streets to beat`() {
+        val short = ride(road to listOf(200.0 to 0.0, 300.0 to 0.0))
+        val long = ride(side to listOf(200.0 to 0.0, 200.0 to 100.0, 300.0 to 100.0))
+        assertEquals(false, streets.gain(emptyList(), short).record)
+        assertEquals(true, streets.gain(listOf(short), long).record)
+        assertEquals(false, streets.gain(listOf(long), short).record)
+        assertEquals(false, streets.gain(listOf(short, long), long).record)
     }
 
     @Test fun `the lit streets are those that count, not the path beside them`() {

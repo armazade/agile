@@ -73,7 +73,7 @@ private enum class Obstacle(@param:StringRes val text: Int, val settings: String
 }
 
 /**
- * Covers the map: starts and stops recording, shows how much is explored, and lists the rides. The summary of
+ * Covers the map: starts and stops recording, shows how much is explored and the game, and lists the rides. The summary of
  * the ride that started at [open] is shown on top; [onOpen] asks for that and [onCloseRide] ends it.
  */
 @Composable
@@ -98,6 +98,7 @@ fun RidesPanel(
     // Keeps the last score while a new ride is being matched.
     val explored by explorer.explored.collectAsState()
     LaunchedEffect(saved) { if (saved != null) explorer.refresh() }
+    val longest by produceState<RideLength?>(null, saved) { value = withContext(Dispatchers.IO) { rides.longest() } }
     var showingDistricts by remember { mutableStateOf(false) }
     var obstacle by remember { mutableStateOf<Obstacle?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -204,6 +205,12 @@ fun RidesPanel(
                     Text(stringResource(R.string.no_rides), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (list.isNotEmpty()) exploredItems(explored, region, showingDistricts) { showingDistricts = !showingDistricts }
+                (explored as? Explored.Found)?.takeIf { list.isNotEmpty() }?.let {
+                    item("game") {
+                        GamePanel(it, longest, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
+                        HorizontalDivider()
+                    }
+                }
                 items(list, key = Ride::startMs) { ride ->
                     RideRow(rides, ride, onOpen = { onOpen(ride.startMs) }, onDelete = { deleting = ride })
                 }
@@ -271,8 +278,9 @@ private fun LazyListScope.exploredItems(explored: Explored?, region: Region, ope
         .sortedWith(compareByDescending<DistrictScore> { it.share }.thenBy { it.name })
     if (open) items(districts, key = DistrictScore::name) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(it.name, Modifier.weight(1f))
+                badgeFor(it.riddenMeters, it.meters)?.let { badge -> BadgeMark(badge) }
                 Text(percentText(it.riddenMeters, it.meters))
             }
             LinearProgressIndicator({ it.share.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 4.dp), drawStopIndicator = {})

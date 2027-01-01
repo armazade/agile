@@ -14,8 +14,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface Explored {
-    /** [lit] are the lines of all ridden streets. [uncounted] rides could not be matched. */
-    data class Found(val districts: List<DistrictScore>, val lit: List<List<GeoPoint>>, val uncounted: Int) : Explored {
+    /** [lit] are the lines of all ridden streets. [rides] are those that could be matched, [uncounted] is how many could not. */
+    data class Found(
+        val districts: List<DistrictScore>,
+        val lit: List<List<GeoPoint>>,
+        val rides: List<NewStreets>,
+        val uncounted: Int,
+    ) : Explored {
         val meters = districts.sumOf { it.meters }
         val riddenMeters = districts.sumOf { it.riddenMeters }
     }
@@ -24,8 +29,8 @@ sealed interface Explored {
     data class Failed(val reason: String) : Explored
 }
 
-/** What one ride added to the rides before it. Only has the [districts] that went up. */
-data class RideGain(val districts: List<DistrictGain>) {
+/** What one ride added to the rides before it. Only has the [districts] that went up. [record] if no ride before it added as much. */
+data class RideGain(val districts: List<DistrictGain>, val record: Boolean) {
     val newMeters = districts.sumOf { it.after - it.before }
 }
 
@@ -46,12 +51,14 @@ class Explorer(private val rides: RideStore, private val matcher: TrackMatcher, 
             current.value = try {
                 val start = SystemClock.elapsedRealtime()
                 val finished = rides.finished()
-                val covered = finished.mapNotNull {
+                val covered = finished.sortedBy { it.startMs }.mapNotNull { ride ->
                     ensureActive()
-                    coverage(it)
+                    coverage(ride)?.let { ride to it }
                 }
-                val ridden = streets.ridden(covered)
-                Explored.Found(streets.score(ridden), ridden.map { it.shape }, finished.size - covered.size)
+                val added = streets.newPieces(covered.map { it.second })
+                val ridden = added.flatten()
+                val gains = covered.zip(added) { (ride, _), pieces -> NewStreets(ride.startMs, pieces.meters()) }
+                Explored.Found(streets.score(ridden), ridden.map { it.shape }, gains, finished.size - covered.size)
                     .also { Log.i(TAG, "${finished.size} rides scored in ${SystemClock.elapsedRealtime() - start} ms") }
             } catch (e: SQLiteException) {
                 Log.e(TAG, "cannot read the streets", e)
@@ -68,11 +75,11 @@ class Explorer(private val rides: RideStore, private val matcher: TrackMatcher, 
         withContext(Dispatchers.IO) {
             try {
                 val own = coverage(ride) ?: return@withContext null
-                val before = rides.finished().filter { it.startMs < ride.startMs }.mapNotNull {
+                val before = rides.finished().filter { it.startMs < ride.startMs }.sortedBy { it.startMs }.mapNotNull {
                     ensureActive()
                     coverage(it)
                 }
-                RideGain(streets.gain(before, own))
+                streets.gain(before, own)
             } catch (e: SQLiteException) {
                 Log.e(TAG, "cannot read the streets", e)
                 null
@@ -85,7 +92,7 @@ class Explorer(private val rides: RideStore, private val matcher: TrackMatcher, 
 
     /** Null if the ride could not be matched. */
     private suspend fun coverage(ride: Ride): Coverage? {
-        val version = "${streets.version} $RULES"
+        val version = "${streets.version} $RULES.$TRACK_RULES"
         rides.coverage(ride, version)?.let { return it }
         val track = trackOf(rides.read(ride))
         val coverage = if (track.parts.isEmpty()) emptyMap() else when (val result = matcher.match(track)) {
@@ -99,7 +106,7 @@ class Explorer(private val rides: RideStore, private val matcher: TrackMatcher, 
     private companion object {
         const val TAG = "Explorer"
 
-        /** Raise this when `trackOf`, the matching or `Streets.coverage` changes, so that every ride is matched again. */
+        /** Raise this when the matching or `Streets.coverage` changes, so that every ride is matched again. */
         const val RULES = 3
     }
 }

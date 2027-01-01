@@ -271,3 +271,16 @@ Debug builds, USB connected, airplane mode off. The same two real rides, read fr
 | New streets, 50% of a piece | 2.0 km | 6,104 km | 0.03% |
 
 Counting both rides again after the new streets, with loading the engine, one run: 777 ms.
+
+## 2027-01-01, E4 the game, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off. **Only synthetic rides**, in a copy of the app with another
+id: 200 rides of one hour, already matched, together 54% of Berlin. Measured with the rides screen open.
+
+| What | Time |
+|---|---|
+| Counting all rides, before E4, 4 starts | 1744 to 2240 ms |
+| Counting all rides, with what each ride added (E4), 4 starts | 1869 to 2015 ms |
+| Measuring all 200 rides for the longest one, once per ride, one run | about 8 s |
+
+The distances are remembered after that. Cold start was not measured again.

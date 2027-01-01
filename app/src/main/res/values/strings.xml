@@ -41,6 +41,34 @@
         <item quantity="one">%1$d ride could not be counted</item>
         <item quantity="other">%1$d rides could not be counted</item>
     </plurals>
+    <plurals name="streak">
+        <item quantity="one">%1$d-week streak</item>
+        <item quantity="other">%1$d-week streak</item>
+    </plurals>
+    <string name="no_streak">No streak yet</string>
+    <string name="streak_safe">You found a new street this week</string>
+    <string name="streak_open">Ride a new street by Sunday to keep it</string>
+    <string name="streak_start">Ride a new street this week to start one</string>
+    <string name="badges">Badges</string>
+    <string name="badge_percent">%1$d%%</string>
+    <plurals name="districts">
+        <item quantity="one">%1$d district</item>
+        <item quantity="other">%1$d districts</item>
+    </plurals>
+    <string name="next_badge">Next: %1$d%% of %2$s, %3$s to go</string>
+    <string name="new_badge">New badge: %1$s</string>
+    <string name="records">Personal records</string>
+    <string name="longest_ride">Longest ride</string>
+    <string name="best_ride">Most new streets in one ride</string>
+    <string name="best_week">Most new streets in one week</string>
+    <string name="week_of">Week of %1$s</string>
+    <string name="longest_streak">Longest streak</string>
+    <plurals name="weeks">
+        <item quantity="one">%1$d week</item>
+        <item quantity="other">%1$d weeks</item>
+    </plurals>
+    <string name="new_longest_ride">Your longest ride so far</string>
+    <string name="new_best_ride">Your most new streets in one ride so far</string>
     <string name="delete">Delete</string>
     <string name="cancel">Cancel</string>
     <string name="delete_ride">Delete ride</string>

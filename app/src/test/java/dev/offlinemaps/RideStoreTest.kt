@@ -52,6 +52,36 @@ class RideStoreTest {
         assertEquals(listOf(fix(0), fix(1), fix(60), fix(61)), store.read(store.finished().single()))
     }
 
+    @Test fun `the summary is remembered in a file, and goes with the ride`() {
+        store.record(start, List(5, ::fix))
+        store.finish()
+        val ride = store.finished().single()
+        val summary = store.summary(ride)
+        assertEquals(24.0, summary.meters, 0.1)
+        assertEquals(4.0, summary.seconds, 0.0)
+        assertEquals(summary, RideStore(dir).summary(ride))
+        val file = File(dir, "$start.summary")
+        file.writeText("$TRACK_RULES,7.0,8.0")
+        assertEquals(RideSummary(7.0, 8.0), RideStore(dir).summary(ride))
+        for (useless in listOf("", "0,7.0,8.0", "$TRACK_RULES,7.0", "$TRACK_RULES,x,8.0")) {
+            file.writeText(useless)
+            assertEquals(summary, RideStore(dir).summary(ride))
+        }
+        store.delete(ride)
+        assertEquals(emptyList<File>(), dir.listFiles().orEmpty().toList())
+    }
+
+    @Test fun `the longest ride is found, also among the older ones only`() {
+        assertNull(store.longest())
+        for ((day, seconds) in listOf(5, 20, 10).withIndex()) {
+            store.record(start + day * 86_400_000L, List(seconds, ::fix))
+            store.finish()
+        }
+        assertEquals(start + 86_400_000L, store.longest()?.ride?.startMs)
+        assertEquals(start, store.longest(beforeMs = start + 86_400_000L)?.ride?.startMs)
+        assertNull(store.longest(beforeMs = start))
+    }
+
     @Test fun `a ride without readings is dropped`() {
         store.record(start, emptyList())
         store.finish()

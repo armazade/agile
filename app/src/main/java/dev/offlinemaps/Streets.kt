@@ -53,10 +53,20 @@ fun Streets.coverage(matched: List<MatchedPiece>): Coverage {
 }
 
 /** The pieces that count as ridden after all [rides] together. Two rides may share a piece between them. */
-fun Streets.ridden(rides: List<Coverage>): List<StreetPiece> {
+fun Streets.ridden(rides: List<Coverage>): List<StreetPiece> = newPieces(rides).flatten()
+
+/** For each of [rides], oldest first, the pieces that count as ridden since then. */
+fun Streets.newPieces(rides: List<Coverage>): List<List<StreetPiece>> {
+    val pieces = withIds(rides.flatMapTo(HashSet()) { it.keys }).associateBy { it.id }
     val covered = HashMap<Int, BitSet>()
-    for (ride in rides) for ((piece, slots) in ride) covered.getOrPut(piece) { BitSet() }.or(slots)
-    return withIds(covered.keys).filter { covered.getValue(it.id).cardinality() >= RIDDEN_SHARE * it.slots }
+    val done = HashSet<Int>()
+    return rides.map { ride ->
+        ride.mapNotNull { (id, slots) ->
+            val piece = pieces[id] ?: return@mapNotNull null
+            val soFar = covered.getOrPut(id) { BitSet() }.apply { or(slots) }
+            piece.takeIf { soFar.cardinality() >= RIDDEN_SHARE * it.slots && done.add(id) }
+        }
+    }
 }
 
 /** The score of every district, also of those without a [ridden] piece. */
@@ -65,10 +75,18 @@ fun Streets.score(ridden: List<StreetPiece>): List<DistrictScore> {
     return districts().map { DistrictScore(it.name, it.meters, meters[it.id] ?: 0.0) }
 }
 
-/** What [ride] added to the rides [before] it. Only has the districts that went up. */
-fun Streets.gain(before: List<Coverage>, ride: Coverage): List<DistrictGain> =
-    score(ridden(before)).zip(score(ridden(before + ride))) { old, new -> DistrictGain(new.name, new.meters, old.riddenMeters, new.riddenMeters) }
-        .filter { it.after > it.before }
+/** What [ride] added to the rides [before] it, which are given oldest first. */
+fun Streets.gain(before: List<Coverage>, ride: Coverage): RideGain {
+    val added = newPieces(before + ride)
+    val districts = score(added.dropLast(1).flatten()).zip(score(added.flatten())) { old, new ->
+        DistrictGain(new.name, new.meters, old.riddenMeters, new.riddenMeters)
+    }.filter { it.after > it.before }
+    // The first ride with new streets is not a record, or it would always be one.
+    val most = added.dropLast(1).maxOfOrNull { it.meters() } ?: 0.0
+    return RideGain(districts, record = most > 0 && added.last().meters() > most)
+}
+
+fun List<StreetPiece>.meters() = sumOf { it.meters }
 
 private fun List<GeoPoint>.slotMiddles(slots: Int): List<GeoPoint> {
     val slotMeters = meters() / slots

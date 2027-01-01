@@ -1,6 +1,7 @@
 package dev.offlinemaps
 
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -14,6 +15,8 @@ import org.xml.sax.SAXException
 data class Ride(val startMs: Long, val file: File)
 
 data class RideSummary(val meters: Double, val seconds: Double)
+
+data class RideLength(val ride: Ride, val meters: Double)
 
 /** [known] rides were already here and [untimed] tracks had no times. After an [error], what was added before it is kept. */
 data class ImportResult(val added: Int, val known: Int, val untimed: Int, val error: String?)
@@ -52,11 +55,37 @@ class RideStore(private val dir: File) {
 
     fun read(ride: Ride): List<Fix> = ride.file.useLines { it.mapNotNull(Fix::parse).toList() }
 
-    /** Slow for a long ride, so it is remembered. Only for finished rides. */
+    /** Slow for a long ride, so it is remembered, also in a file next to it. Only for finished rides. */
     fun summary(ride: Ride): RideSummary = summaries.getOrPut(ride.startMs) {
+        savedSummary(ride)?.let { return@getOrPut it }
         val fixes = read(ride)
         RideSummary(trackOf(fixes).meters, if (fixes.isEmpty()) 0.0 else (fixes.last().timeMs - fixes.first().timeMs) / 1000.0)
+            .also {
+                try {
+                    saveNextTo(ride, SUMMARY, "$TRACK_RULES,${it.meters},${it.seconds}")
+                } catch (_: IOException) {
+                    // The storage is full. It is worked out again next time.
+                }
+            }
     }
+
+    /** Null if there is none, or if it was made with other rules. */
+    private fun savedSummary(ride: Ride): RideSummary? {
+        val file = file(ride.startMs, SUMMARY)
+        if (!file.exists()) return null
+        val (rules, meters, seconds) = file.readText().split(',').takeIf { it.size == 3 } ?: return null
+        if (rules != "$TRACK_RULES") return null
+        return RideSummary(meters.toDoubleOrNull() ?: return null, seconds.toDoubleOrNull() ?: return null)
+    }
+
+    /** The longest finished ride that started before [beforeMs]. Reads every ride that has no [summary] yet, which can take seconds. */
+    fun longest(beforeMs: Long = Long.MAX_VALUE): RideLength? = finished().filter { it.startMs < beforeMs }.mapNotNull {
+        try {
+            RideLength(it, summary(it).meters)
+        } catch (_: FileNotFoundException) {
+            null // deleted in the meantime
+        }
+    }.filter { it.meters > 0 }.maxByOrNull { it.meters }
 
     /** Where the E0 check writes its result. */
     fun report(ride: Ride) = file(ride.startMs, "txt")
@@ -78,16 +107,21 @@ class RideStore(private val dir: File) {
     /** Can always be worked out again from the ride, so it is not exported. */
     fun saveCoverage(ride: Ride, version: String, coverage: Coverage) {
         val lines = coverage.map { (piece, slots) -> "$piece,${slots.stream().toArray().joinToString(",")}" }
-        val incomplete = file(ride.startMs, "tmp")
-        incomplete.writeText((listOf(version) + lines).joinToString("\n"))
+        saveNextTo(ride, COVERAGE, (listOf(version) + lines).joinToString("\n"))
+    }
+
+    private fun saveNextTo(ride: Ride, ending: String, text: String) {
+        val incomplete = file(ride.startMs, "$ending.tmp")
+        incomplete.writeText(text)
         // The ride may have been deleted in the meantime. Then nothing of it may stay.
-        if (!ride.file.exists() || !incomplete.renameTo(file(ride.startMs, COVERAGE))) incomplete.delete()
+        if (!ride.file.exists() || !incomplete.renameTo(file(ride.startMs, ending))) incomplete.delete()
     }
 
     fun delete(ride: Ride) {
         ride.file.delete()
         report(ride).delete()
         file(ride.startMs, COVERAGE).delete()
+        file(ride.startMs, SUMMARY).delete()
         summaries.remove(ride.startMs)
     }
 
@@ -137,5 +171,6 @@ class RideStore(private val dir: File) {
         const val FINISHED = "csv"
         const val UNFINISHED = "rec"
         const val COVERAGE = "cover"
+        const val SUMMARY = "summary"
     }
 }

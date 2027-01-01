@@ -30,6 +30,9 @@ data class Track(val parts: List<List<GeoPoint>>, val gaps: List<Gap>) {
 
 fun List<GeoPoint>.meters() = zipWithNext { a, b -> a.metersTo(b) }.sum()
 
+/** Raise this when [trackOf] changes, so that every ride is measured and matched again. */
+const val TRACK_RULES = 1
+
 /**
  * Leaves out trains, inaccurate readings and those that barely moved, and splits where readings are
  * missing or a train was. The split matters: the matcher fills any gap below 2 km with a route of its own.
