@@ -61,7 +61,10 @@ fun CategoryBadge(category: Category?, size: Dp, modifier: Modifier = Modifier) 
 }
 
 /** The same badge for the map, with a white edge. [size] is in dp. */
-fun Category.marker(context: Context, size: Float): Bitmap {
+fun Category.marker(context: Context, size: Float) = marker(context, look.icon, look.color, android.graphics.Color.WHITE, size)
+
+/** The icon on a disc in [color] with a white edge. */
+fun marker(context: Context, @DrawableRes icon: Int, color: Int, iconColor: Int, size: Float): Bitmap {
     val metrics = context.resources.displayMetrics
     val px = (size * metrics.density).roundToInt()
     val bitmap = Bitmap.createBitmap(metrics, px, px, Bitmap.Config.ARGB_8888)
@@ -71,11 +74,14 @@ fun Category.marker(context: Context, size: Float): Bitmap {
     val edge = size / 18 * metrics.density
     paint.color = android.graphics.Color.WHITE
     canvas.drawCircle(middle, middle, middle, paint)
-    paint.color = look.color
+    paint.color = color
     canvas.drawCircle(middle, middle, middle - edge, paint)
     val inset = ((px - (px - 2 * edge) * ICON_SHARE) / 2).roundToInt()
-    checkNotNull(context.getDrawable(look.icon)).apply { setBounds(inset, inset, px - inset, px - inset) }.draw(canvas)
+    checkNotNull(context.getDrawable(icon)).mutate().apply {
+        setTint(iconColor)
+        setBounds(inset, inset, px - inset, px - inset)
+    }.draw(canvas)
     return bitmap
 }
 
-private const val ICON_SHARE = 0.62f
+const val ICON_SHARE = 0.62f

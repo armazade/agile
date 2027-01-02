@@ -32,6 +32,12 @@ pub fn category_kinds(category: Category) -> Vec<String> {
     category.kinds().iter().map(|k| k.to_string()).collect()
 }
 
+/// See [`crate::matches`]. Needs no index, so it also works without the map data.
+#[uniffi::export]
+pub fn matches(query: String, names: String, area: String) -> bool {
+    crate::matches(&query, &names, &area)
+}
+
 /// A [`SearchIndex`] that may be called from any thread. Searches run one at a time.
 #[derive(uniffi::Object)]
 pub struct SearchEngine {

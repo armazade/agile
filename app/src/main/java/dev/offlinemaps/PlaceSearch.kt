@@ -59,4 +59,10 @@ interface PlaceSearch {
      * stays as it is. Safe to call from the main thread.
      */
     suspend fun complete(place: Place): Place
+
+    /**
+     * Those of [saved] that fit what the user has typed so far, by their name, the original name or the name of
+     * their list. Works without the search data. Safe to call from the main thread.
+     */
+    suspend fun matching(query: String, saved: List<SavedPlace>): List<SavedPlace>
 }

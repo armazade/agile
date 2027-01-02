@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -75,6 +76,7 @@ fun MapScreen(
     search: PlaceSearch,
     gps: GpsPositions,
     region: Region,
+    places: PlaceStore,
     rides: RideStore,
     explorer: Explorer,
     openRides: Flow<Unit>,
@@ -123,21 +125,29 @@ fun MapScreen(
         value = ui.category?.let { it to search.all(it, center) }
     }
     val found = answer?.takeIf { it.first == ui.category }?.second
-    val places = remember(found) {
+    val categoryPlaces = remember(found) {
         val offer = answer?.first
         if (offer == null || found !is SearchResult.Found) null
         else PlacesOnMap(offer.category, found.places, fit = offer.area != null)
     }
-    val placesShown = places.takeIf { ui.destination == null } // or they would hide the route
+    val placesShown = categoryPlaces.takeIf { ui.destination == null } // or they would hide the route
     val categoryProblem = when {
         found is SearchResult.Failed -> stringResource(R.string.search_failed, found.reason)
-        places?.places?.isEmpty() == true -> stringResource(R.string.nothing_found)
+        categoryPlaces?.places?.isEmpty() == true -> stringResource(R.string.nothing_found)
         else -> null
     }
 
     val settings = remember { activity.getSharedPreferences("map", MODE_PRIVATE) }
     var litUp by remember { mutableStateOf(settings.getBoolean("lit", false)) }
     var rendered by remember { mutableStateOf(false) }
+    // Also waits for the map, unless they are needed before that.
+    val savedPlaces by places.places.collectAsState()
+    val saved = savedPlaces.list
+    val savedNeeded = rendered || ui.searching || ui.pin != null
+    LaunchedEffect(savedNeeded) { if (savedNeeded) withContext(Dispatchers.IO) { places.load() } }
+    val savedAs = ui.place?.let(saved::of)
+    val shownPlace = savedAs?.shown ?: ui.place
+
     val explored by explorer.explored.collectAsState()
     // Waits for the map, so that it is not on screen later. While the rides are open, they do this.
     // The layer menu needs it too, to know whether the explored streets can be shown.
@@ -156,6 +166,14 @@ fun MapScreen(
     // The offer to open the settings stays until it is no longer needed.
     LaunchedEffect(permitted, state.enabled) {
         if (permitted && state.enabled) offer?.cancel()
+    }
+
+    fun openSaving() {
+        when (val s = savedPlaces) {
+            null -> Unit // for a moment after the start
+            is SavedPlaces.Found -> ui.openSaving()
+            is SavedPlaces.Failed -> scope.launch { snackbar.showSnackbar(activity.getString(R.string.saved_failed, s.reason)) }
+        }
     }
 
     fun offerSettings(message: Int, button: Int, intent: Intent) {
@@ -230,6 +248,7 @@ fun MapScreen(
             // While a category is shown, all of the map is dim, also the explored streets.
             lit = if (placesShown != null) emptyList() else lit.takeIf { litUp },
             places = placesShown,
+            saved = saved,
             moves = remember { moves.receiveAsFlow() },
             onCenter = { center = it },
             onFollowingLost = ui::stopFollowing,
@@ -237,7 +256,7 @@ fun MapScreen(
                 ui.longPress(it)
                 askForPosition()
             },
-            onPlace = { scope.launch { ui.tapped(search.complete(it)) } },
+            onPlace = { scope.launch { ui.tapped(saved.of(it)?.shown ?: search.complete(it)) } },
             onError = { error = it },
             onRendered = { rendered = true },
             padding = PaddingValues(
@@ -253,7 +272,7 @@ fun MapScreen(
             val message = error ?: categoryProblem ?: locationProblem.takeIf { ui.following && permitted && state.enabled && !ui.waiting }
             Column(Modifier.align(Alignment.TopCenter).padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 SearchBar(
-                    ui.place?.title ?: ui.category?.label(),
+                    shownPlace?.title ?: ui.category?.label(),
                     if (ui.place != null) ui.place?.category else ui.category?.category,
                     onOpen = ui::openSearch,
                     onClear = ui::clear,
@@ -317,7 +336,6 @@ fun MapScreen(
                     style = MaterialTheme.typography.labelSmall,
                 )
                 val panel = Modifier.fillMaxWidth().onSizeChanged { panelHeight = it.height }.padding(12.dp)
-                val shown = ui.place
                 if (ui.destination != null) {
                     val text = when (val r = ui.result) {
                         is RouteResult.Found -> r.route.summary()
@@ -325,27 +343,36 @@ fun MapScreen(
                         is RouteResult.Failed -> stringResource(R.string.routing_failed, r.reason)
                         null -> locationProblem ?: stringResource(R.string.calculating_route)
                     }
-                    RoutePanel(text, ui.mode, onMode = ui::changeMode, onClose = ui::closeRoute, panel)
-                } else if (shown != null) {
+                    RoutePanel(text, ui.mode, onMode = ui::changeMode, onSave = if (ui.place == null) ::openSaving else null, onClose = ui::closeRoute, panel)
+                } else if (shownPlace != null) {
                     val route = {
                         ui.routeToPlace()
                         askForPosition()
                     }
-                    PlacePanel(shown, onRoute = route, onClose = ui::closePlace, panel)
+                    PlacePanel(shownPlace, savedAs?.group, onSave = ::openSaving, onRoute = route, onClose = ui::closePlace, panel)
                 }
             }
         }
-        if (ui.searching) {
-            val show = { found: Place, of: CategoryOffer? ->
-                ui.show(found, of)
-                moves.trySend(found.point)
-                Unit
-            }
+        val show = { found: Place, of: CategoryOffer? ->
+            ui.show(found, of)
+            moves.trySend(found.point)
+            Unit
+        }
+        // Keeps what was typed while the saved places are open, until the search is closed.
+        val searchState = rememberSaveableStateHolder()
+        LaunchedEffect(ui.searching) { if (!ui.searching) searchState.removeState("search") }
+        if (ui.showingSaved) {
+            SavedPanel(places, center, onPlace = { show(it, null) }, onClose = ui::closeSaved)
+        } else if (ui.searching) {
             val listed = ui.category.takeIf { ui.place == null }
-            SearchPanel(
-                search, center, ui.place?.name ?: listed?.label().orEmpty(), listed,
-                onPlace = show, onCategory = ui::showCategory, onClose = ui::closeSearch,
-            )
+            searchState.SaveableStateProvider("search") { SearchPanel(
+                search, center, shownPlace?.name ?: listed?.label().orEmpty(), listed, saved,
+                onPlace = show, onCategory = ui::showCategory, onSaved = ui::openSaved, onClose = ui::closeSearch,
+            ) }
+        }
+        val toSave = ui.toSave
+        if (ui.saving && toSave != null && savedPlaces is SavedPlaces.Found) {
+            SaveDialog(toSave, saved, places, search, onSaved = { ui.placeSaved(toSave, it) }, onClose = ui::closeSaving)
         }
         if (ui.showingRides) RidesPanel(
             rides, explorer, region, gps,

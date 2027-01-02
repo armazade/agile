@@ -9,7 +9,7 @@ mod search;
 pub use category::{Category, CategoryOffer};
 pub use ffi::{SearchEngine, SearchError};
 pub use index::IndexWriter;
-pub use normalize::{normalize, normalize_house_number};
+pub use normalize::{matches, normalize, normalize_house_number};
 pub use rusqlite::{Error, Result};
 pub use search::SearchIndex;
 

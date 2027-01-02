@@ -33,7 +33,7 @@ fun writeGpx(out: Writer, rides: Sequence<Pair<Long, List<Fix>>>) {
 }
 
 /** GPX does not allow numbers like 1.0E-4. */
-private fun Double.plain() = toBigDecimal().toPlainString()
+internal fun Double.plain() = toBigDecimal().toPlainString()
 
 /**
  * Calls [onRide] with the start and the readings of each track, as soon as it has been read.

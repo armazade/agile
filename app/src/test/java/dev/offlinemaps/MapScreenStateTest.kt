@@ -207,4 +207,54 @@ class MapScreenStateTest {
         s.openRide(1)
         assertFalse(s.choosingLayer)
     }
+
+    private fun restored(s: MapScreenState) =
+        MapScreenState.Saver.restore(with(MapScreenState.Saver) { SaverScope { true }.save(s) }!!)!!
+
+    @Test fun `the saved places lie over the search, and back returns to it`() {
+        val s = MapScreenState().apply { openSearch(); openSaved() }
+        assertTrue(restored(s).showingSaved)
+        s.back()
+        assertFalse(s.showingSaved)
+        assertTrue(s.searching)
+        s.openSaved()
+        s.show(cafe)
+        assertFalse(s.showingSaved)
+        assertFalse(s.searching)
+        s.openSearch()
+        s.openSaved()
+        s.openRides()
+        assertFalse(s.showingSaved)
+    }
+
+    @Test fun `a long-pressed point can be saved, and its route stays`() {
+        val s = routed(a).apply { openSaving() }
+        assertTrue(restored(s).saving)
+        val from = s.toSave!!
+        assertEquals(a, from.point)
+        s.placeSaved(from, from.copy(name = "Bench"))
+        assertFalse(s.saving)
+        assertEquals("Bench", s.place?.name)
+        assertEquals(found.route, s.route)
+        s.closeRoute()
+        assertEquals("Bench", s.place?.name)
+    }
+
+    @Test fun `a renamed place is shown with its new name, unless the user has moved on`() {
+        val s = MapScreenState().apply { show(cafe); openSaving() }
+        s.placeSaved(cafe, cafe.copy(name = "Anna"))
+        assertEquals("Anna", s.place?.name)
+        s.longPress(b)
+        s.placeSaved(cafe, cafe.copy(name = "Late"))
+        assertNull(s.place)
+    }
+
+    @Test fun `saving needs something to save, and ends when the rides open`() {
+        val s = MapScreenState().apply { openSaving() }
+        assertFalse(s.saving)
+        s.show(cafe)
+        s.openSaving()
+        s.openRides()
+        assertFalse(s.saving)
+    }
 }

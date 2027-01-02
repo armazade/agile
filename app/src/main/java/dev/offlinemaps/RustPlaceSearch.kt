@@ -11,6 +11,7 @@ import maps.core.Place as CorePlace
 import maps.core.SearchEngine
 import maps.core.SearchException
 import maps.core.categoryKinds
+import maps.core.matches
 
 /** Searches `<region>.db` in [dataDir] with the Rust library in `core/`. Keep one per process: it is never closed. */
 class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
@@ -44,6 +45,11 @@ class RustPlaceSearch(region: Region, dataDir: File) : PlaceSearch {
         val core = CorePlace(place.name, place.kind, place.district, place.postcode, place.point.lat, place.point.lon)
         val result = run("place on the map") { engine -> SearchResult.Found(listOf(place(engine.complete(core)))) }
         return (result as? SearchResult.Found)?.places?.single() ?: place
+    }
+
+    override suspend fun matching(query: String, saved: List<SavedPlace>) = withContext(dispatcher) {
+        if (query.isBlank()) emptyList()
+        else saved.filter { matches(query, it.searchNames, "${it.place.postcode} ${it.place.district}") }
     }
 
     private suspend fun nearest(offer: CategoryOffer, near: GeoPoint, limit: UInt) = run("category") { engine ->

@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         val ridesAsked = openRides.receiveAsFlow()
         setContent {
             MaterialTheme(lightColorScheme()) {
-                MapScreen(map, app.router, app.search, gps, app.region, app.rides, app.explorer, ridesAsked)
+                MapScreen(map, app.router, app.search, gps, app.region, app.places, app.rides, app.explorer, ridesAsked)
             }
         }
     }

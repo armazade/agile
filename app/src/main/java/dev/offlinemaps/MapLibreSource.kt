@@ -120,6 +120,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         lines: List<MapLine>,
         lit: List<List<GeoPoint>>?,
         places: PlacesOnMap?,
+        saved: List<SavedPlace>,
         moves: Flow<GeoPoint>,
         onCenter: (GeoPoint) -> Unit,
         onFollowingLost: () -> Unit,
@@ -136,6 +137,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val currentOnLongPress by rememberUpdatedState(onLongPress)
         val currentOnPlace by rememberUpdatedState(onPlace)
         val currentPlaces by rememberUpdatedState(places)
+        val currentSaved by rememberUpdatedState(saved)
         val currentOnError by rememberUpdatedState(onError)
         val currentOnRendered by rememberUpdatedState(onRendered)
         // Latitude, longitude and zoom, kept when Android recreates the app.
@@ -177,7 +179,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                         true
                     }
                     map.addOnMapClickListener { point ->
-                        map.tap(point, this, currentPlaces, { currentOnFollowingLost() }) { currentOnPlace(it) }
+                        map.tap(point, this, currentPlaces, currentSaved, { currentOnFollowingLost() }) { currentOnPlace(it) }
                     }
                     map.setStyle(Style.Builder().fromJson(loadStyle())) { style ->
                         prepareRoute(context, style) // before the dot, so the dot is drawn on top
@@ -230,6 +232,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             moved = places
             map.moveTo(places, fitPadding())
         }
+        LaunchedEffect(ready, saved) { ready?.showSaved(context, saved) }
         LaunchedEffect(ready, lines) { ready?.showLines(lines) }
         LaunchedEffect(ready, lines.firstOrNull()?.parts) {
             val all = lines.firstOrNull()?.parts?.flatten().orEmpty()
@@ -345,6 +348,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     private fun preparePlaces(style: Style) {
         val grouping = GeoJsonOptions().withCluster(true).withClusterRadius(GROUP_RADIUS).withClusterMaxZoom(GROUP_MAX_ZOOM)
         style.addSource(GeoJsonSource(PLACES, grouping))
+        val above = if (style.getLayer(SAVED) != null) SAVED else PIN // saved places are never covered
         val isGroup = Expression.has(COUNT)
         val count = Expression.get(COUNT)
         style.addLayerBelow(
@@ -353,22 +357,54 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 textAnchor(TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.2f)), textMaxWidth(9f), textOptional(true),
                 textColor(LABEL_COLOR), textHaloColor(Color.WHITE), textHaloWidth(1.5f),
             ),
-            PIN,
+            above,
         )
         style.addLayerBelow(
             CircleLayer(GROUPS, PLACES).withFilter(isGroup).withProperties(
                 circleRadius(Expression.step(count, Expression.literal(16f), stop(50, 20f), stop(500, 25f))),
                 circleStrokeColor(Color.WHITE), circleStrokeWidth(2f),
             ),
-            PIN,
+            above,
         )
         style.addLayerBelow(
             SymbolLayer(GROUP_COUNTS, PLACES).withFilter(isGroup).withProperties(
                 textField(Expression.toString(count)), textFont(arrayOf("Noto Sans Bold")), textSize(13f),
                 textColor(Color.WHITE), textAllowOverlap(true), textIgnorePlacement(true),
             ),
-            PIN,
+            above,
         )
+    }
+
+    /** The source and layer are made on first use, as in [showLines]. */
+    private fun MapLibreMap.showSaved(context: Context, saved: List<SavedPlace>) {
+        val style = style ?: return
+        if (style.getSource(SAVED) == null) {
+            if (saved.isEmpty()) return
+            style.addSource(GeoJsonSource(SAVED))
+            for (group in listOf(Group.Home, Group.Work, Group.FAVOURITES)) {
+                style.addImage(group.markerId, group.marker(context, SAVED_MARKER))
+            }
+            val layer = SymbolLayer(SAVED, SAVED).withProperties(
+                iconImage(Expression.get("icon")), iconAllowOverlap(true), textField(Expression.get("name")),
+                textFont(arrayOf("Noto Sans Bold")), textSize(12f), textAnchor(TEXT_ANCHOR_TOP), textOffset(arrayOf(0f, 1.2f)),
+                textMaxWidth(9f), textOptional(true), textColor(LABEL_COLOR), textHaloColor(Color.WHITE), textHaloWidth(1.5f),
+            )
+            style.addLayerBelow(layer, PIN)
+        }
+        style.getSourceAs<GeoJsonSource>(SAVED)?.setGeoJson(FeatureCollection.fromFeatures(saved.map {
+            Feature.fromGeometry(Point.fromLngLat(it.place.point.lon, it.place.point.lat)).apply {
+                addStringProperty("name", it.name)
+                addStringProperty("icon", it.group.markerId)
+                addStringProperty(SAVED_ID, it.id)
+            }
+        }))
+    }
+
+    /** All lists look the same. */
+    private val Group.markerId get() = when (this) {
+        Group.Home -> "saved-home"
+        Group.Work -> "saved-work"
+        is Group.Named -> "saved-list"
     }
 
     private fun MapLibreMap.moveTo(shown: PlacesOnMap, padding: IntArray) {
@@ -386,12 +422,12 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
     /** Calls [onPlace] with the place at [point], or zooms in on a group. Returns whether there was either. */
     private fun MapLibreMap.tap(
-        point: LatLng, view: MapView, shown: PlacesOnMap?, onFollowingLost: () -> Unit, onPlace: (Place) -> Unit,
+        point: LatLng, view: MapView, shown: PlacesOnMap?, saved: List<SavedPlace>, onFollowingLost: () -> Unit, onPlace: (Place) -> Unit,
     ): Boolean {
         val style = style ?: return false
         val at = projection.toScreenLocation(point)
         val reach = TAP_REACH * view.resources.displayMetrics.density
-        val layers = style.layers.filter { it.id == PLACES || it.id == GROUPS || it is SymbolLayer && it.sourceLayer == "poi" }
+        val layers = style.layers.filter { it.id == PLACES || it.id == GROUPS || it.id == SAVED || it is SymbolLayer && it.sourceLayer == "poi" }
         // A label can be far from its place, so this does not ask how far that is, only which is closest.
         val feature = queryRenderedFeatures(RectF(at.x - reach, at.y - reach, at.x + reach, at.y + reach), *layers.map { it.id }.toTypedArray())
             .filter { it.geometry() is Point }
@@ -407,6 +443,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                 onFollowingLost()
                 animateCamera(CameraUpdateFactory.newLatLngZoom(target.toLatLng(), zoom.toDouble()), 500)
             }
+            feature.hasProperty(SAVED_ID) ->
+                onPlace(saved.find { it.id == feature.getStringProperty(SAVED_ID) }?.shown ?: return false)
             feature.hasProperty(INDEX) -> onPlace(shown?.places?.getOrNull(feature.getNumberProperty(INDEX).toInt()) ?: return false)
             else -> onPlace(feature.toPlace(target))
         }
@@ -507,8 +545,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val PLACES = "places"
         const val GROUPS = "place-groups"
         const val GROUP_COUNTS = "place-group-counts"
+        const val SAVED = "saved"
         const val MAP_PLACES = "poi-level" // the style's own layers; stations are not among them
         const val INDEX = "index" // property of our places
+        const val SAVED_ID = "saved-id" // property of saved places
         const val COUNT = "point_count" // property MapLibre gives to a group
         const val GROUP_RADIUS = 44 // dp
         const val GROUP_MAX_ZOOM = 15
@@ -516,6 +556,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val BIG_ICON = "big-category-"
         const val SMALL_MARKER = 17f // dp
         const val BIG_MARKER = 28f
+        const val SAVED_MARKER = 26f
         const val TAP_REACH = 16f // dp
         val LABEL_COLOR = Color.rgb(0x1f, 0x29, 0x37)
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)

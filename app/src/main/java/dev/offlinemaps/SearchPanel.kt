@@ -79,7 +79,8 @@ private val OfferSaver = Saver<CategoryOffer?, ArrayList<String?>>(
 /**
  * Covers the screen while the user types. Starts with [text], selected so that typing replaces it.
  * If it was opened for a category, that is [shown], it lists the places by distance to [near] until the
- * text is changed. [onPlace] also gets the category the place was listed under.
+ * text is changed. [onPlace] also gets the category the place was listed under. Those of the [saved]
+ * places that fit come first.
  */
 @Composable
 fun SearchPanel(
@@ -87,8 +88,10 @@ fun SearchPanel(
     near: GeoPoint,
     text: String,
     shown: CategoryOffer?,
+    saved: List<SavedPlace>,
     onPlace: (Place, CategoryOffer?) -> Unit,
     onCategory: (CategoryOffer) -> Unit,
+    onSaved: () -> Unit,
     onClose: () -> Unit,
 ) {
     var query by rememberSaveable(stateSaver = TextFieldValue.Saver) {
@@ -96,6 +99,7 @@ fun SearchPanel(
     }
     var chosen by rememberSaveable(stateSaver = OfferSaver) { mutableStateOf(shown) }
     var result by remember { mutableStateOf<SearchResult?>(null) }
+    var mine by remember { mutableStateOf(emptyList<SavedPlace>()) }
     val focus = remember { FocusRequester() }
     val list = rememberLazyListState()
 
@@ -107,8 +111,10 @@ fun SearchPanel(
     // The keyboard would cover the list of a category.
     LaunchedEffect(Unit) { if (chosen == null) focus.requestFocus() }
     // The first search runs even with no text, which opens the index before the first keystroke.
-    LaunchedEffect(query.text, chosen) {
+    LaunchedEffect(query.text, chosen, saved) {
+        val matching = if (chosen == null) search.matching(query.text, saved).closest(near) else emptyList()
         val found = chosen?.let { search.nearby(it, near) } ?: search.search(query.text, near)
+        mine = matching
         result = found.takeUnless { it is SearchResult.Found && query.text.isBlank() }
         list.scrollToItem(0)
     }
@@ -137,17 +143,28 @@ fun SearchPanel(
                 ),
             )
             HorizontalDivider()
-            when (val r = result) {
-                is SearchResult.Found ->
-                    if (r.places.isEmpty() && r.offers.isEmpty()) Hint(stringResource(R.string.nothing_found))
-                    else LazyColumn(state = list) {
+            val r = result
+            if (r == null) {
+                if (query.text.isBlank()) Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SavedRow(onSaved)
+                    CategoryButtons(onCategory)
+                }
+            } else LazyColumn(state = list) {
+                items(mine, key = SavedPlace::id) { SavedPlaceRow(it, near) { onPlace(it.shown, null) } }
+                when (r) {
+                    is SearchResult.Found -> {
+                        if (mine.isEmpty() && r.places.isEmpty() && r.offers.isEmpty()) item { Hint(stringResource(R.string.nothing_found)) }
                         items(r.offers) { OfferRow(it, onCategory) }
-                        items(r.places) { place ->
+                        items(r.places.without(mine)) { place ->
                             PlaceRow(place, near.metersTo(place.point).takeIf { chosen != null }) { onPlace(place, chosen) }
                         }
                     }
-                is SearchResult.Failed -> Hint(stringResource(R.string.search_failed, r.reason))
-                null -> if (query.text.isBlank()) CategoryButtons(onCategory)
+                    is SearchResult.Failed -> {
+                        // The saved places do not need the search data.
+                        if (query.text.isBlank() && chosen == null) item { SavedRow(onSaved) }
+                        item { Hint(stringResource(R.string.search_failed, r.reason)) }
+                    }
+                }
             }
         }
     }
@@ -156,7 +173,7 @@ fun SearchPanel(
 @Composable
 private fun CategoryButtons(onChoose: (CategoryOffer) -> Unit) {
     FlowRow(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (category in Category.entries) {
@@ -166,6 +183,18 @@ private fun CategoryButtons(onChoose: (CategoryOffer) -> Unit) {
                 icon = { CategoryBadge(category, 20.dp) },
             )
         }
+    }
+}
+
+/** Opens the list of saved places. */
+@Composable
+private fun SavedRow(onOpen: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GroupBadge(Group.FAVOURITES, 32.dp)
+        Text(stringResource(R.string.saved_places), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.bodyLarge)
     }
 }
 

@@ -28,13 +28,17 @@ private val TravelMode.label get() = when (this) {
     TravelMode.CAR -> R.string.car
 }
 
-/** Shows [text], the time and distance or why there is none yet, and lets the user change the mode. */
+/**
+ * Shows [text], the time and distance or why there is none yet, and lets the user change the mode.
+ * [onSave] saves the destination; null if it is a place, which has its own button for that.
+ */
 @Composable
-fun RoutePanel(text: String, mode: TravelMode, onMode: (TravelMode) -> Unit, onClose: () -> Unit, modifier: Modifier) {
+fun RoutePanel(text: String, mode: TravelMode, onMode: (TravelMode) -> Unit, onSave: (() -> Unit)?, onClose: () -> Unit, modifier: Modifier) {
     Surface(modifier, shape = MaterialTheme.shapes.large, shadowElevation = 4.dp) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (onSave != null) SaveButton(false, onSave)
                 IconButton(onClose) { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.clear_route)) }
             }
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

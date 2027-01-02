@@ -46,6 +46,31 @@ pub fn normalize_house_number(number: &str) -> String {
     out
 }
 
+/// Whether a place that is not in the index, such as one the user saved, fits what was typed so far.
+/// As in the index, every word of `query` must begin a word of `names` or `area`, and at least one
+/// must begin a word of `names`.
+pub fn matches(query: &str, names: &str, area: &str) -> bool {
+    let typed = normalize(query);
+    // "castr" may be "Castrasse" or the start of "Castrop".
+    let typed = match query.to_lowercase().ends_with("str") {
+        true => typed.strip_suffix("asse").unwrap_or(&typed),
+        false => &typed,
+    };
+    // A house number may be written "12 A" on one side and "12a" on the other.
+    fits(typed, &normalize(names), &normalize(area))
+        || fits(
+            &normalize_house_number(typed),
+            &normalize_house_number(names),
+            &normalize(area),
+        )
+}
+
+fn fits(query: &str, names: &str, area: &str) -> bool {
+    let begins = |word: &str, text: &str| text.split(' ').any(|w| w.starts_with(word));
+    let words = || query.split(' ').filter(|w| !w.is_empty());
+    words().any(|w| begins(w, names)) && words().all(|w| begins(w, names) || begins(w, area))
+}
+
 pub(crate) fn is_letter(token: &str) -> bool {
     token.len() == 1 && token.as_bytes()[0].is_ascii_alphabetic()
 }
@@ -171,6 +196,33 @@ mod tests {
             ("", ""),
         ] {
             assert_eq!(normalize_house_number(input), expected, "input: {input:?}");
+        }
+    }
+
+    #[test]
+    fn a_saved_place_fits_what_is_typed() {
+        for (query, names) in [
+            ("m", "Mum"),
+            ("torstr", "Torstraße 12"),
+            ("Torstr. 12", "Torstraße 12"),
+            ("torstr 12a", "Torstraße 12 A"),
+            ("torstr 12 a", "Torstraße 12a"),
+            ("castr", "Castroper Platz"),
+            ("cafe an", "Best coffee Café Anna"),
+            ("mum kreuz", "Mum"),
+        ] {
+            assert!(matches(query, names, "10999 Kreuzberg"), "{query:?}");
+        }
+        for (query, names) in [
+            ("", "Mum"),
+            (" . ", "Mum"),
+            ("um", "Mum"),
+            ("mum x", "Mum"),
+            // Or a district would list everything that was saved there.
+            ("kreuzberg", "Mum"),
+            ("torstr 13", "Torstraße 12"),
+        ] {
+            assert!(!matches(query, names, "10999 Kreuzberg"), "{query:?}");
         }
     }
 }

@@ -118,6 +118,39 @@
     <string name="search_failed">Search failed: %1$s</string>
     <string name="route_here">Route here</string>
     <string name="close_place">Close place</string>
+    <string name="saved_places">Saved places</string>
+    <string name="close_saved">Close saved places</string>
+    <string name="save_place">Save place</string>
+    <string name="change_place">Change saved place</string>
+    <string name="place_name">Name</string>
+    <string name="group_home">Home</string>
+    <string name="group_work">Work</string>
+    <string name="group_favourites">Favourites</string>
+    <string name="new_list">New list</string>
+    <string name="list_name">Name of the list</string>
+    <string name="replaces_place">“%1$s” moves to Favourites.</string>
+    <string name="save">Save</string>
+    <string name="loading">Loading…</string>
+    <string name="no_saved_places">No saved places yet. Tap the star of a place to save it, or long-press the map.</string>
+    <string name="saved_failed">Saved places are not available: %1$s</string>
+    <string name="not_saved">Could not be saved. %1$s</string>
+    <string name="not_deleted">Could not be deleted. %1$s</string>
+    <string name="delete_place_question">Delete this saved place?</string>
+    <string name="delete_place_warning">“%1$s” will be gone for good, unless you exported it.</string>
+    <string name="places_import_failed">Nothing was imported. %1$s</string>
+    <string name="places_open_failed">The file could not be opened</string>
+    <plurals name="places_exported">
+        <item quantity="one">%1$d place exported</item>
+        <item quantity="other">%1$d places exported</item>
+    </plurals>
+    <plurals name="places_imported">
+        <item quantity="one">%1$d place imported</item>
+        <item quantity="other">%1$d places imported</item>
+    </plurals>
+    <plurals name="places_known">
+        <item quantity="one">%1$d place was already here</item>
+        <item quantity="other">%1$d places were already here</item>
+    </plurals>
     <string name="category_coffee">Cafés</string>
     <string name="category_restaurant">Restaurants</string>
     <string name="category_fast_food">Fast food</string>
