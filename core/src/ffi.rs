@@ -32,10 +32,22 @@ pub fn category_kinds(category: Category) -> Vec<String> {
     category.kinds().iter().map(|k| k.to_string()).collect()
 }
 
-/// See [`crate::matches`]. Needs no index, so it also works without the map data.
+/// What a saved place can be found by. See [`crate::matches`].
+#[derive(uniffi::Record)]
+pub struct SavedText {
+    pub names: String,
+    pub area: String,
+}
+
+/// The positions in `saved` of those that fit `query`. Needs no index, so it also works without the map
+/// data. One call for all of them, because each call from Kotlin costs about 0.3 ms.
 #[uniffi::export]
-pub fn matches(query: String, names: String, area: String) -> bool {
-    crate::matches(&query, &names, &area)
+pub fn matching(query: String, saved: Vec<SavedText>) -> Vec<u32> {
+    (0..)
+        .zip(&saved)
+        .filter(|(_, text)| crate::matches(&query, &text.names, &text.area))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// A [`SearchIndex`] that may be called from any thread. Searches run one at a time.
@@ -98,6 +110,15 @@ impl SearchEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_returns_positions() {
+        let saved = ["Mum", "Gym", "Museum"].map(|names| SavedText {
+            names: names.into(),
+            area: String::new(),
+        });
+        assert_eq!(matching("mu".into(), saved.into()), [0, 2]);
+    }
 
     #[test]
     fn missing_file_is_reported() {

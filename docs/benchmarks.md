@@ -310,3 +310,25 @@ The phone was warm (thermal status 1) throughout and slowed down to about 2.1 s 
 Unchanged within the noise, still above the 1.5 s target. The cut was made after seeing the numbers: the last
 two blocks, one of each build, have starts of up to 2.3 s. A first version of B2 was 12 ms (median) to 23 ms
 (mean) slower, 16 starts each; its longer icon rule also applied to stations, which are on the first screen.
+
+## 2027-01-02, B3 saved places, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, airplane mode off, with location permission, in a copy of the app with another id.
+**200 synthetic saved places**, far more than usual. Data: berlin-261226.
+
+Cold start, process start to map fully rendered, builds in turns, 6 starts after each install and a warm-up,
+12 each, thermal status 0 to 1. Unchanged within the noise, still just above the 1.5 s target:
+
+| Build | Median | Mean | Range |
+|---|---|---|---|
+| B2 | 1507 ms | 1513 ms | 1438 to 1586 ms |
+| B3 | 1524 ms | 1518 ms | 1445 to 1563 ms |
+
+Finding the matching ones among the 200, added to each keystroke of the search:
+
+| Version | Time |
+|---|---|
+| One call into `core` per place, 6 keystrokes | 52 to 73 ms |
+| One call for all of them (kept), 15 keystrokes | median 11.0, max 17.9 ms |
+
+`cli bench` on the laptop, one run: p95 5.2 ms. The index search itself did not change.
