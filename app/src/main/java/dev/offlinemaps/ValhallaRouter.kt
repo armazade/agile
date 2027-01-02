@@ -30,13 +30,14 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
     }
 
     // Valhalla runs one request at a time and cannot be interrupted, so a cancelled one still finishes.
-    override suspend fun route(from: GeoPoint, to: GeoPoint, mode: TravelMode): RouteResult = withContext(Dispatchers.IO) {
+    override suspend fun route(from: GeoPoint, to: GeoPoint, mode: TravelMode, style: BikeStyle): RouteResult = withContext(Dispatchers.IO) {
         if (!tiles.canRead()) return@withContext RouteResult.Failed("${tiles.name} is missing")
         try {
             val engine = engine
-            val route = timed("$mode route") { parse(engine.routeRaw(request(from, to, mode))) }
-            Log.i(TAG, "${route.meters.toInt()} m, ${route.seconds.toInt()} s, ${route.points.size} points")
-            RouteResult.Found(route)
+            val what = if (mode == TravelMode.BIKE) "$mode $style" else "$mode"
+            val routes = timed("$what routes") { parse(engine.routeRaw(request(from, to, mode, style))) }
+            Log.i(TAG, routes.joinToString { "${it.meters.toInt()} m, ${it.seconds.toInt()} s, ${it.points.size} points" })
+            RouteResult.Found(routes)
         } catch (e: ValhallaException) {
             // The library gives the error code only as part of the message.
             val code = Regex("code=(-?\\d+)").find(e.message.orEmpty())?.groupValues?.get(1)?.toInt()
@@ -114,13 +115,18 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
         }
     }
 
-    private fun request(from: GeoPoint, to: GeoPoint, mode: TravelMode) = JSONObject()
+    private fun request(from: GeoPoint, to: GeoPoint, mode: TravelMode, style: BikeStyle) = JSONObject()
         .put("locations", JSONArray(listOf(from, to).map { it.toLocation() }))
         .put("costing", when (mode) {
             TravelMode.WALK -> "pedestrian"
             TravelMode.BIKE -> "bicycle"
             TravelMode.CAR -> "auto"
         })
+        .put("costing_options", JSONObject().put("bicycle", JSONObject().put("use_roads", when (style) {
+            BikeStyle.QUIET -> 0.0
+            BikeStyle.FAST -> 1.0
+        })))
+        .put("alternates", ALTERNATIVES)
         .put("units", "kilometers")
         .put("directions_type", "none") // no turn-by-turn texts
         .toString()
@@ -128,8 +134,14 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
     private fun GeoPoint.toLocation() = JSONObject()
         .put("lat", lat).put("lon", lon).put("search_cutoff", MAX_METERS_TO_ROAD)
 
-    private fun parse(response: String): Route {
-        val trip = JSONObject(response).getJSONObject("trip")
+    private fun parse(response: String): List<Route> {
+        val json = JSONObject(response)
+        val others = json.optJSONArray("alternates") ?: JSONArray() // left out when there are none
+        return listOf(json.toRoute()) + (0 until others.length()).map { others.getJSONObject(it).toRoute() }
+    }
+
+    private fun JSONObject.toRoute(): Route {
+        val trip = getJSONObject("trip")
         val summary = trip.getJSONObject("summary")
         val legs = trip.getJSONArray("legs")
         return Route(
@@ -149,6 +161,9 @@ class ValhallaRouter(private val context: Context, region: Region, dataDir: File
 
         /** Valhalla's default is 35 km, which would silently route to the edge of the region. */
         const val MAX_METERS_TO_ROAD = 1000
+
+        /** As many as the library's default config allows. There may be fewer. */
+        const val ALTERNATIVES = 2
 
         /** Valhalla's own limit is 16,000 points and 200 km per request. */
         const val MAX_TRACE_POINTS = 10_000

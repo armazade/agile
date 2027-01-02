@@ -332,3 +332,26 @@ Finding the matching ones among the 200, added to each keystroke of the search:
 | One call for all of them (kept), 15 keystrokes | median 11.0, max 17.9 ms |
 
 `cli bench` on the laptop, one run: p95 5.2 ms. The index search itself did not change.
+
+## 2027-01-02, B4 alternative routes, Fairphone 6 (Android 16)
+
+Debug builds, USB connected, **airplane mode off**, thermal status 0 to 1. Data: berlin-261226. Time for the whole answer, with
+up to three routes, including reading it. Median and maximum of 5 requests (3 for the longest trip; Quiet 7 to 10).
+"Before" is the B3 build with one route and Valhalla's default for bikes, on the same trips, 5 requests each.
+
+| Trip, by bike | Walk | Bike, quiet | Bike, fast | Car | Target |
+|---|---|---|---|---|---|
+| 3 km | 14 / 20 ms | 24 / 32 ms | 29 / 34 ms | 23 / 28 ms | < 200 ms |
+| 9 km | 134 / 138 ms | 104 / 118 ms | 150 / 154 ms | 100 / 106 ms | < 200 ms |
+| 15 km | 186 / 187 ms | 239 / 242 ms, **missed** | 282 / 291 ms, **missed** | 105 / 115 ms | < 200 ms |
+| 15 km, before | 165 / 169 ms | 189 / 206 ms | | 70 / 73 ms | |
+| 27 km | 266 / 266 ms, **missed** | 428 / 461 ms, **missed** | 434 / 467 ms, **missed** | 92 / 93 ms | < 200 ms |
+| 27 km, before | 279 / 306 ms, **missed** | 409 / 443 ms, **missed** | | 69 / 72 ms | |
+
+Long bike trips missed the target before, too: the 170 to 177 ms of M3 were for another trip.
+
+On the laptop, 261 random pairs of 1 to 18 km that have a route: the first route was the same with and without
+alternatives every time, and most pairs got two alternatives.
+
+Cold start, process start to map fully rendered, builds in turns, 10 starts each after a warm-up: B3 median 1495 ms,
+B4 median 1496 ms (1461 to 1552). Unchanged, right at the 1.5 s target.

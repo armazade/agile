@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +76,7 @@ import org.maplibre.android.style.layers.PropertyFactory.iconImage
 import org.maplibre.android.style.layers.PropertyFactory.lineCap
 import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineSortKey
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.textAnchor
@@ -116,7 +118,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         position: Position?,
         following: Boolean,
         pin: GeoPoint?,
-        route: Route?,
+        routes: List<Route>,
+        chosen: Int,
         lines: List<MapLine>,
         lit: List<List<GeoPoint>>?,
         places: PlacesOnMap?,
@@ -126,6 +129,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
         onPlace: (Place) -> Unit,
+        onRoute: (Int) -> Unit,
         onError: (String) -> Unit,
         onRendered: () -> Unit,
         padding: PaddingValues,
@@ -136,6 +140,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val currentOnFollowingLost by rememberUpdatedState(onFollowingLost)
         val currentOnLongPress by rememberUpdatedState(onLongPress)
         val currentOnPlace by rememberUpdatedState(onPlace)
+        val currentOnRoute by rememberUpdatedState(onRoute)
+        val currentRoutes by rememberUpdatedState(routes)
+        val currentChosen by rememberUpdatedState(chosen)
+        val currentPadding by rememberUpdatedState(padding)
         val currentPlaces by rememberUpdatedState(places)
         val currentSaved by rememberUpdatedState(saved)
         val currentOnError by rememberUpdatedState(onError)
@@ -179,7 +187,9 @@ class MapLibreSource(context: Context, private val region: Region, private val d
                         true
                     }
                     map.addOnMapClickListener { point ->
-                        map.tap(point, this, currentPlaces, currentSaved, { currentOnFollowingLost() }) { currentOnPlace(it) }
+                        val other = if (currentRoutes.size > 1) map.otherRouteAt(point, this, currentChosen) else null
+                        if (other != null) currentOnRoute(other)
+                        other != null || map.tap(point, this, currentPlaces, currentSaved, { currentOnFollowingLost() }) { currentOnPlace(it) }
                     }
                     map.setStyle(Style.Builder().fromJson(loadStyle())) { style ->
                         prepareRoute(context, style) // before the dot, so the dot is drawn on top
@@ -204,10 +214,10 @@ class MapLibreSource(context: Context, private val region: Region, private val d
 
         fun fitPadding() = with(density) {
             intArrayOf(
-                padding.calculateLeftPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
-                padding.calculateTopPadding().roundToPx() + FIT_MARGIN.roundToPx(),
-                padding.calculateRightPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
-                padding.calculateBottomPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+                currentPadding.calculateLeftPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                currentPadding.calculateTopPadding().roundToPx() + FIT_MARGIN.roundToPx(),
+                currentPadding.calculateRightPadding(direction).roundToPx() + FIT_MARGIN.roundToPx(),
+                currentPadding.calculateBottomPadding().roundToPx() + FIT_MARGIN.roundToPx(),
             )
         }
 
@@ -218,10 +228,13 @@ class MapLibreSource(context: Context, private val region: Region, private val d
             val map = ready ?: return@LaunchedEffect
             moves.collect { map.moveTo(it) }
         }
-        LaunchedEffect(ready, route) {
-            val line = route?.points?.toLineString()
-            ready?.show(ROUTE, line)
-            if (line != null) ready?.fit(line, fitPadding())
+        LaunchedEffect(ready, routes, chosen) { ready?.showRoutes(routes, chosen) }
+        LaunchedEffect(ready, routes) {
+            val map = ready ?: return@LaunchedEffect
+            if (routes.isEmpty()) return@LaunchedEffect
+            // The panel grows with the routes it lists, and its new height arrives in [padding] one frame later.
+            repeat(2) { withFrameNanos {} }
+            map.fit(routes.flatMap { it.points }.toLineString(), fitPadding())
         }
         LaunchedEffect(ready, lit) { ready?.showLit(lit) }
         var moved by remember { mutableStateOf<PlacesOnMap?>(null) }
@@ -248,9 +261,16 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         style.addSource(GeoJsonSource(ROUTE))
         style.addSource(GeoJsonSource(PIN))
         val firstLabel = style.layers.first { it is SymbolLayer }.id
-        for ((id, color, width) in listOf(Triple(ROUTE_CASING, ROUTE_CASING_COLOR, 9f), Triple("route-line", ROUTE_COLOR, 6f))) {
+        val isChosen = Expression.get(CHOSEN)
+        fun colors(chosen: Int, other: Int) = lineColor(Expression.switchCase(isChosen, Expression.color(chosen), Expression.color(other)))
+        for ((id, color, width) in listOf(
+            Triple(ROUTE_CASING, colors(ROUTE_CASING_COLOR, OTHER_ROUTE_CASING_COLOR), 9f),
+            Triple(ROUTE_LINE, colors(ROUTE_COLOR, OTHER_ROUTE_COLOR), 6f),
+        )) {
             val line = LineLayer(id, ROUTE).withProperties(
-                lineColor(color), lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+                color, lineWidth(width), lineCap(LINE_CAP_ROUND), lineJoin(LINE_JOIN_ROUND),
+                // The chosen one lies over the others where they share a street.
+                lineSortKey(Expression.switchCase(isChosen, Expression.literal(1f), Expression.literal(0f))),
             )
             style.addLayerBelow(line, firstLabel)
         }
@@ -266,6 +286,27 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     private fun MapLibreMap.show(source: String, shape: Geometry?) {
         val features = listOfNotNull(shape?.let { Feature.fromGeometry(it) })
         style?.getSourceAs<GeoJsonSource>(source)?.setGeoJson(FeatureCollection.fromFeatures(features))
+    }
+
+    private fun MapLibreMap.showRoutes(routes: List<Route>, chosen: Int) {
+        style?.getSourceAs<GeoJsonSource>(ROUTE)?.setGeoJson(FeatureCollection.fromFeatures(routes.mapIndexed { i, route ->
+            Feature.fromGeometry(route.points.toLineString()).apply {
+                addBooleanProperty(CHOSEN, i == chosen)
+                addNumberProperty(INDEX, i)
+            }
+        }))
+    }
+
+    /** The index of a route at [point] that is not the [chosen] one; null where that one runs too. */
+    private fun MapLibreMap.otherRouteAt(point: LatLng, view: MapView, chosen: Int): Int? =
+        queryRenderedFeatures(around(point, view), ROUTE_LINE).map { it.getNumberProperty(INDEX).toInt() }
+            .takeIf { chosen !in it }?.minOrNull()
+
+    /** What counts as tapped by a finger at [point], on the screen. */
+    private fun MapLibreMap.around(point: LatLng, view: MapView): RectF {
+        val at = projection.toScreenLocation(point)
+        val reach = TAP_REACH * view.resources.displayMetrics.density
+        return RectF(at.x - reach, at.y - reach, at.x + reach, at.y + reach)
     }
 
     /** The source and layer are made on first use, so a map without lines does not pay for them. */
@@ -426,10 +467,9 @@ class MapLibreSource(context: Context, private val region: Region, private val d
     ): Boolean {
         val style = style ?: return false
         val at = projection.toScreenLocation(point)
-        val reach = TAP_REACH * view.resources.displayMetrics.density
         val layers = style.layers.filter { it.id == PLACES || it.id == GROUPS || it.id == SAVED || it is SymbolLayer && it.sourceLayer == "poi" }
         // A label can be far from its place, so this does not ask how far that is, only which is closest.
-        val feature = queryRenderedFeatures(RectF(at.x - reach, at.y - reach, at.x + reach, at.y + reach), *layers.map { it.id }.toTypedArray())
+        val feature = queryRenderedFeatures(around(point, view), *layers.map { it.id }.toTypedArray())
             .filter { it.geometry() is Point }
             .minByOrNull {
                 val screen = projection.toScreenLocation((it.geometry() as Point).toLatLng())
@@ -540,6 +580,7 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val PIN = "pin"
         const val LINES = "lines"
         const val ROUTE_CASING = "route-casing"
+        const val ROUTE_LINE = "route-line"
         const val DIM = "dim"
         const val LIT = "lit"
         const val PLACES = "places"
@@ -547,7 +588,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         const val GROUP_COUNTS = "place-group-counts"
         const val SAVED = "saved"
         const val MAP_PLACES = "poi-level" // the style's own layers; stations are not among them
-        const val INDEX = "index" // property of our places
+        const val INDEX = "index" // property of our places and routes
+        const val CHOSEN = "chosen" // property of our routes
         const val SAVED_ID = "saved-id" // property of saved places
         const val COUNT = "point_count" // property MapLibre gives to a group
         const val GROUP_RADIUS = 44 // dp
@@ -561,6 +603,8 @@ class MapLibreSource(context: Context, private val region: Region, private val d
         val LABEL_COLOR = Color.rgb(0x1f, 0x29, 0x37)
         val ROUTE_COLOR = Color.rgb(0x25, 0x63, 0xeb)
         val ROUTE_CASING_COLOR = Color.rgb(0x1e, 0x3a, 0x8a)
+        val OTHER_ROUTE_COLOR = Color.rgb(0xa9, 0xc1, 0xf7)
+        val OTHER_ROUTE_CASING_COLOR = Color.rgb(0x5b, 0x7c, 0xc4)
         val LAND_COLOR = Color.rgb(0xf8, 0xf4, 0xf0) // the style's background
         val DIM_COLOR = Color.rgb(0x1e, 0x29, 0x3b)
         const val DIM_OPACITY = 0.4f

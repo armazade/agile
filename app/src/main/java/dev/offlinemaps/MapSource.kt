@@ -40,7 +40,8 @@ interface MapSource {
     /**
      * Draws the map with a dot at [position]. While [following], the camera stays on the dot;
      * [onFollowingLost] is called when the user moves the map away.
-     * [route] is drawn as a line, and the camera moves to show all of it whenever it changes.
+     * [routes] are drawn as lines, the one at [chosen] on top and in a stronger colour. The camera moves to show all of
+     * them whenever they change, but not when another is chosen. [onRoute] is called with the index of another one that is tapped.
      * [lines] are drawn in order, the last on top. The camera moves to show the first when it changes.
      * Unless [lit] is null, the map is dim except for these lines. They are drawn below the route.
      * [places] are marked with the icon of their category, and grouped where they are close together. They take
@@ -56,7 +57,8 @@ interface MapSource {
         position: Position?,
         following: Boolean,
         pin: GeoPoint?,
-        route: Route?,
+        routes: List<Route>,
+        chosen: Int,
         lines: List<MapLine>,
         lit: List<List<GeoPoint>>?,
         places: PlacesOnMap?,
@@ -66,6 +68,7 @@ interface MapSource {
         onFollowingLost: () -> Unit,
         onLongPress: (GeoPoint) -> Unit,
         onPlace: (Place) -> Unit,
+        onRoute: (Int) -> Unit,
         onError: (String) -> Unit,
         onRendered: () -> Unit,
         padding: PaddingValues,

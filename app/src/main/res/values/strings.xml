@@ -103,6 +103,15 @@
     <string name="walk">Walk</string>
     <string name="bike">Bike</string>
     <string name="car">Car</string>
+    <string name="bike_quiet">Quiet</string>
+    <string name="bike_fast">Fast</string>
+    <string name="suggested_route">Suggested</string>
+    <string name="slower">+%1$s</string>
+    <string name="faster">−%1$s</string>
+    <string name="same_time">Same time</string>
+    <string name="shorter">%1$s shorter</string>
+    <string name="longer">%1$s longer</string>
+    <string name="same_length">Same length</string>
     <string name="clear_route">Clear route</string>
     <string name="calculating_route">Calculating…</string>
     <string name="no_route">No route found</string>

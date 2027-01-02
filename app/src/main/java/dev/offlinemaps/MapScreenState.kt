@@ -50,8 +50,15 @@ class MapScreenState {
     var mode by mutableStateOf(TravelMode.WALK)
         private set
 
-    /** The answer for the current [destination] and [mode]; null while it is being worked out. */
+    var bikeStyle by mutableStateOf(BikeStyle.QUIET)
+        private set
+
+    /** The answer for the current [destination], [mode] and [bikeStyle]; null while it is being worked out. */
     var result by mutableStateOf<RouteResult?>(null)
+        private set
+
+    /** Which of [routes] the user wants. Not saved: after a restore they start where the phone is then, and may be others. */
+    var chosen by mutableStateOf(0)
         private set
 
     /** Where the route to the current destination began. Lets the mode change while GPS is lost. */
@@ -65,7 +72,8 @@ class MapScreenState {
 
     /** What the save button is for: the place, or else the point that was long-pressed, which has no name yet. */
     val toSave get() = place ?: destination?.let { Place("", "", "", "", it) }
-    val route get() = (result as? RouteResult.Found)?.route
+    val routes get() = (result as? RouteResult.Found)?.routes.orEmpty()
+    val route get() = routes.getOrNull(chosen)
 
     /** A destination is set and its route is not there yet. */
     val waiting get() = destination != null && result == null
@@ -176,7 +184,18 @@ class MapScreenState {
     fun changeMode(to: TravelMode) {
         if (to == mode) return
         mode = to
-        result = null
+        forgetRoutes()
+    }
+
+    fun changeBikeStyle(to: BikeStyle) {
+        if (to == bikeStyle) return
+        bikeStyle = to
+        if (mode == TravelMode.BIKE) forgetRoutes()
+    }
+
+    /** Takes the route at [index] of [routes]. */
+    fun choose(index: Int) {
+        if (index in routes.indices) chosen = index
     }
 
     /** Back to the place, if there is one. */
@@ -213,14 +232,14 @@ class MapScreenState {
         following = false
     }
 
-    /** The route for the current destination and mode is being worked out from [from]. */
+    /** The route for the current destination, mode and bike style is being worked out from [from]. */
     fun routeStarted(from: GeoPoint) {
         start = from
     }
 
-    /** The router's answer for [to] by [by]. Dropped if the user has moved on since it was asked for. */
-    fun routeFinished(to: GeoPoint, by: TravelMode, answer: RouteResult) {
-        if (to != destination || by != mode) return
+    /** The router's answer for [to] by [by] in [style]. Dropped if the user has moved on since it was asked for. */
+    fun routeFinished(to: GeoPoint, by: TravelMode, style: BikeStyle, answer: RouteResult) {
+        if (to != destination || by != mode || by == TravelMode.BIKE && style != bikeStyle) return
         result = answer
         if (answer is RouteResult.Found) following = false // the map shows the whole route instead
     }
@@ -229,8 +248,13 @@ class MapScreenState {
     private fun routeTo(point: GeoPoint?) {
         if (point == destination) return
         destination = point
-        result = null
+        forgetRoutes()
         start = null
+    }
+
+    private fun forgetRoutes() {
+        result = null
+        chosen = 0
     }
 
     companion object {
@@ -248,6 +272,7 @@ class MapScreenState {
                     s.category?.run { arrayListOf(category, area) },
                     s.showingSaved,
                     s.saving,
+                    s.bikeStyle,
                 )
             },
             restore = { saved ->
@@ -265,6 +290,7 @@ class MapScreenState {
                     category = (saved[7] as List<*>?)?.let { CategoryOffer(it[0] as Category, it[1] as String?) }
                     showingSaved = saved[8] as Boolean
                     saving = saved[9] as Boolean
+                    bikeStyle = saved[10] as BikeStyle
                 }
             },
         )

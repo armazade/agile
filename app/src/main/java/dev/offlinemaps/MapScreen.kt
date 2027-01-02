@@ -213,12 +213,13 @@ fun MapScreen(
 
     // The route starts where the phone is now and stays as it is while the phone moves.
     val here by rememberUpdatedState(position?.point.takeUnless { outside })
-    LaunchedEffect(ui.destination, ui.mode) {
+    LaunchedEffect(ui.destination, ui.mode, ui.bikeStyle.takeIf { ui.mode == TravelMode.BIKE }) {
         val to = ui.destination ?: return@LaunchedEffect
         val mode = ui.mode
+        val style = ui.bikeStyle
         val from = here ?: ui.start ?: snapshotFlow { here }.filterNotNull().first()
         ui.routeStarted(from)
-        ui.routeFinished(to, mode, router.route(from, to, mode))
+        ui.routeFinished(to, mode, style, router.route(from, to, mode, style))
     }
 
     // A route needs the position, so ask for whatever is missing.
@@ -243,7 +244,8 @@ fun MapScreen(
             position = position,
             following = ui.following && !outside,
             pin = ui.pin,
-            route = ui.route,
+            routes = ui.routes,
+            chosen = ui.chosen,
             lines = emptyList(),
             // While a category is shown, all of the map is dim, also the explored streets.
             lit = if (placesShown != null) emptyList() else lit.takeIf { litUp },
@@ -257,6 +259,7 @@ fun MapScreen(
                 askForPosition()
             },
             onPlace = { scope.launch { ui.tapped(saved.of(it)?.shown ?: search.complete(it)) } },
+            onRoute = ui::choose,
             onError = { error = it },
             onRendered = { rendered = true },
             padding = PaddingValues(
@@ -338,12 +341,15 @@ fun MapScreen(
                 val panel = Modifier.fillMaxWidth().onSizeChanged { panelHeight = it.height }.padding(12.dp)
                 if (ui.destination != null) {
                     val text = when (val r = ui.result) {
-                        is RouteResult.Found -> r.route.summary()
+                        is RouteResult.Found -> ui.route?.summary().orEmpty()
                         RouteResult.NotFound -> stringResource(R.string.no_route)
                         is RouteResult.Failed -> stringResource(R.string.routing_failed, r.reason)
                         null -> locationProblem ?: stringResource(R.string.calculating_route)
                     }
-                    RoutePanel(text, ui.mode, onMode = ui::changeMode, onSave = if (ui.place == null) ::openSaving else null, onClose = ui::closeRoute, panel)
+                    RoutePanel(
+                        text, ui.routes, ui.chosen, ui::choose, ui.mode, ui::changeMode, ui.bikeStyle, ui::changeBikeStyle,
+                        onSave = if (ui.place == null) ::openSaving else null, onClose = ui::closeRoute, panel,
+                    )
                 } else if (shownPlace != null) {
                     val route = {
                         ui.routeToPlace()

@@ -12,12 +12,14 @@ class MapScreenStateTest {
     private val a = GeoPoint(52.50, 13.30)
     private val b = GeoPoint(52.51, 13.45)
     private val here = GeoPoint(52.52, 13.41)
-    private val found = RouteResult.Found(Route(listOf(here, a), 1200.0, 900.0))
+    private val found = RouteResult.Found(
+        listOf(Route(listOf(here, a), 1200.0, 900.0), Route(listOf(here, b, a), 1500.0, 1000.0), Route(listOf(here, cafe.point, a), 1100.0, 1100.0)),
+    )
 
     private fun routed(to: GeoPoint, state: MapScreenState = MapScreenState()) = state.apply {
         longPress(to)
         routeStarted(here)
-        routeFinished(to, mode, found)
+        routeFinished(to, mode, BikeStyle.QUIET, found)
     }
 
     @Test fun `showing a place closes the search, drops the route and stops following`() {
@@ -42,7 +44,7 @@ class MapScreenStateTest {
 
     @Test fun `a new destination never shows the old route`() {
         val s = routed(a)
-        assertEquals(found.route, s.route)
+        assertEquals(found.routes[0], s.route)
         s.longPress(b)
         assertNull(s.route)
         assertNull(s.start)
@@ -52,12 +54,12 @@ class MapScreenStateTest {
     @Test fun `an answer for an earlier destination or mode is dropped`() {
         val s = routed(a)
         s.longPress(b)
-        s.routeFinished(a, TravelMode.WALK, found)
+        s.routeFinished(a, TravelMode.WALK, BikeStyle.QUIET, found)
         assertNull(s.result)
         s.changeMode(TravelMode.BIKE)
-        s.routeFinished(b, TravelMode.WALK, found)
+        s.routeFinished(b, TravelMode.WALK, BikeStyle.QUIET, found)
         assertNull(s.result)
-        s.routeFinished(b, TravelMode.BIKE, RouteResult.NotFound)
+        s.routeFinished(b, TravelMode.BIKE, BikeStyle.QUIET, RouteResult.NotFound)
         assertEquals(RouteResult.NotFound, s.result)
     }
 
@@ -71,10 +73,10 @@ class MapScreenStateTest {
 
     @Test fun `a found route stops following, a failed one does not`() {
         val s = MapScreenState().apply { follow(); longPress(a) }
-        s.routeFinished(a, s.mode, RouteResult.NotFound)
+        s.routeFinished(a, s.mode, BikeStyle.QUIET, RouteResult.NotFound)
         assertTrue(s.following)
         s.changeMode(TravelMode.BIKE)
-        s.routeFinished(a, s.mode, found)
+        s.routeFinished(a, s.mode, BikeStyle.QUIET, found)
         assertFalse(s.following)
     }
 
@@ -142,7 +144,7 @@ class MapScreenStateTest {
 
     @Test fun `saving keeps the choices and leaves the route to be worked out again`() {
         val s = routed(a).apply { show(cafe); routeToPlace(); changeMode(TravelMode.BIKE); openSearch(); follow() }
-        s.routeFinished(cafe.point, TravelMode.BIKE, RouteResult.NotFound)
+        s.routeFinished(cafe.point, TravelMode.BIKE, BikeStyle.QUIET, RouteResult.NotFound)
         val saved = with(MapScreenState.Saver) { SaverScope { true }.save(s) }!!
         val r = MapScreenState.Saver.restore(saved)!!
         assertTrue(r.searching)
@@ -187,7 +189,7 @@ class MapScreenStateTest {
     @Test fun `a tap on a place does not close a route`() {
         val s = routed(a).apply { tapped(cafe) }
         assertNull(s.place)
-        assertEquals(found.route, s.route)
+        assertEquals(found.routes[0], s.route)
     }
 
     @Test fun `the category survives saving`() {
@@ -235,7 +237,7 @@ class MapScreenStateTest {
         s.placeSaved(from, from.copy(name = "Bench"))
         assertFalse(s.saving)
         assertEquals("Bench", s.place?.name)
-        assertEquals(found.route, s.route)
+        assertEquals(found.routes[0], s.route)
         s.closeRoute()
         assertEquals("Bench", s.place?.name)
     }
@@ -256,5 +258,46 @@ class MapScreenStateTest {
         s.openSaving()
         s.openRides()
         assertFalse(s.saving)
+    }
+
+    @Test fun `the suggested route is shown until another is chosen`() {
+        val s = routed(a)
+        assertEquals(found.routes, s.routes)
+        assertEquals(found.routes[0], s.route)
+        s.choose(2)
+        assertEquals(found.routes[2], s.route)
+        s.choose(3)
+        assertEquals(found.routes[2], s.route)
+    }
+
+    @Test fun `new routes start with the suggested one`() {
+        for (change in listOf<MapScreenState.() -> Unit>(
+            { longPress(b) }, { changeMode(TravelMode.BIKE) }, { closeRoute(); longPress(a) }, { changeMode(TravelMode.BIKE); changeBikeStyle(BikeStyle.FAST) },
+        )) {
+            val s = routed(a).apply { choose(1); change() }
+            assertTrue(s.waiting)
+            s.routeFinished(s.destination!!, s.mode, s.bikeStyle, found)
+            assertEquals(found.routes[0], s.route)
+        }
+    }
+
+    @Test fun `quiet or fast asks again for a bike only, and a late answer is dropped`() {
+        val s = routed(a).apply { changeBikeStyle(BikeStyle.FAST) }
+        assertEquals(found.routes[0], s.route)
+        s.changeMode(TravelMode.BIKE)
+        s.routeFinished(a, TravelMode.BIKE, BikeStyle.QUIET, found)
+        assertTrue(s.waiting)
+        s.routeFinished(a, TravelMode.BIKE, BikeStyle.FAST, found)
+        assertEquals(here, s.start)
+        s.changeBikeStyle(BikeStyle.QUIET)
+        assertTrue(s.waiting)
+    }
+
+    @Test fun `the bike style survives saving, but the routes start with the suggested one, as they may be others`() {
+        val s = restored(routed(a).apply { changeBikeStyle(BikeStyle.FAST); choose(2) })
+        assertEquals(BikeStyle.FAST, s.bikeStyle)
+        assertTrue(s.waiting)
+        s.routeFinished(a, s.mode, s.bikeStyle, found)
+        assertEquals(found.routes[0], s.route)
     }
 }
